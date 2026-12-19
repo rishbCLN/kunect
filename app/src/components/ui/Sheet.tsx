@@ -79,9 +79,11 @@ export function Sheet({
   const startY = useSharedValue(0);
   const scrollY = useSharedValue(0);
   const touchY = useSharedValue(0);
+  const closing = useSharedValue(0); // 1 once a close has started, so it isn't started twice
 
   const shut = (v = 0) => {
     "worklet";
+    closing.value = 1;
     y.value = withSpring(height, { ...springs.gentle, velocity: v, overshootClamping: true }, (done) => {
       if (done) runOnJS(setMounted)(false);
     });
@@ -90,10 +92,13 @@ export function Sheet({
   useEffect(() => {
     if (open) {
       setMounted(true);
+      closing.value = 0;
       y.value = height;
       y.value = withSpring(0, springs.gentle);
       haptic.thud();
-    } else if (mounted) {
+    } else if (mounted && !closing.value) {
+      // A flick already started the close at the thrown speed; starting it again here would
+      // restart it from rest.
       shut();
     }
     // Reacts to open/close only; the other values are read at that moment.
