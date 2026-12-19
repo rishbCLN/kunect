@@ -2,61 +2,115 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useState } from "react";
 import { StyleSheet, View, type LayoutRectangle } from "react-native";
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSpring, withTiming } from "react-native-reanimated";
 import { Button } from "../../components/ui/Button";
 import { Banner } from "../../components/ui/Pieces";
 import { PressableScale } from "../../components/ui/PressableScale";
 import { Sheet } from "../../components/ui/Sheet";
 import { Text } from "../../components/ui/Text";
 import { intervalLabel } from "../../lib/format";
-import { haptic, springs } from "../../lib/motion";
+import { ease, haptic } from "../../lib/motion";
 import { BRAND_GRADIENT, c, firstName, radius, space } from "../../lib/theme";
 import { ALLOWED_INTERVALS, type ConnectionView } from "../../lib/types";
 
 const NOTE: Record<number, string> = { 5: "very often", 10: "often", 15: "the default", 30: "relaxed", 60: "once an hour" };
 
+/** The highlight's edges: the one in front of the move is stiff, the one behind is loose. */
+const LEAD = { damping: 22, stiffness: 480, mass: 0.6, reduceMotion: ReduceMotion.System };
+const TRAIL = { damping: 19, stiffness: 190, mass: 0.85, reduceMotion: ReduceMotion.System };
+
+/** What a tile says, drawn the same way in the tile and in the highlight's white copy. */
+function TileLabel({ m, current, suggested, onColor }: { m: number; current: number; suggested: boolean; onColor?: boolean }) {
+  const selected = m === current;
+  return (
+    <>
+      <Text weight="heavy" style={[styles.num, onColor && { color: c.onBrand }]}>
+        {String(m)}
+      </Text>
+      <Text variant="xs" weight="bold" tone={onColor ? "onBrand" : "secondary"}>
+        min
+      </Text>
+      <Text variant="xs" serif tone={onColor ? "onBrand" : suggested ? "brand" : "muted"} style={styles.note}>
+        {selected ? "now" : suggested ? "suggested" : NOTE[m]}
+      </Text>
+    </>
+  );
+}
+
 /**
- * The gradient "you are here" block. It doesn't jump between tiles: it springs from the old
- * one to the new one, stretching a little on the way, when the interval changes.
+ * The gradient "you are here" block. It doesn't jump between tiles: it travels like a drop of
+ * liquid, its leading edges moving first and its trailing edges catching up, so it stretches
+ * toward where it's going and then settles. Across rows it stretches in both directions.
+ *
+ * It sits above the tiles and carries a white copy of every tile's label, clipped to its own
+ * shape. So the labels turn white exactly where the block passes under them, letter by letter,
+ * instead of every label swapping colour at once.
  */
-function Indicator({ rect }: { rect: LayoutRectangle | null }) {
-  const x = useSharedValue(rect?.x ?? 0);
-  const y = useSharedValue(rect?.y ?? 0);
-  const w = useSharedValue(rect?.width ?? 0);
-  const h = useSharedValue(rect?.height ?? 0);
+function Indicator({ rects, current, suggestedAt }: { rects: Record<number, LayoutRectangle>; current: number; suggestedAt?: number }) {
+  const reduced = useReducedMotion();
+  const rect = rects[current] ?? null;
+  const l = useSharedValue(rect?.x ?? 0);
+  const t = useSharedValue(rect?.y ?? 0);
+  const r = useSharedValue(rect ? rect.x + rect.width : 0);
+  const b = useSharedValue(rect ? rect.y + rect.height : 0);
   const seen = useSharedValue(rect ? 1 : 0);
   useEffect(() => {
     if (!rect) return;
-    if (!seen.value) {
-      x.value = rect.x;
-      y.value = rect.y;
-      w.value = rect.width;
-      h.value = rect.height;
+    const R = rect.x + rect.width;
+    const B = rect.y + rect.height;
+    if (!seen.value || reduced) {
+      l.value = rect.x;
+      t.value = rect.y;
+      r.value = R;
+      b.value = B;
       seen.value = 1;
       return;
     }
-    x.value = withSpring(rect.x, springs.snappy);
-    y.value = withSpring(rect.y, springs.snappy);
-    w.value = withSpring(rect.width, springs.snappy);
-    h.value = withSpring(rect.height, springs.snappy);
-  }, [rect, x, y, w, h, seen]);
-  const style = useAnimatedStyle(() => ({ left: x.value, top: y.value, width: w.value, height: h.value, opacity: seen.value }));
+    const right = rect.x > l.value;
+    const down = rect.y > t.value;
+    l.value = withSpring(rect.x, right ? TRAIL : LEAD);
+    r.value = withSpring(R, right ? LEAD : TRAIL);
+    t.value = withSpring(rect.y, down ? TRAIL : LEAD);
+    b.value = withSpring(B, down ? LEAD : TRAIL);
+  }, [rect?.x, rect?.y, rect?.width, rect?.height, reduced]);
+  const box = useAnimatedStyle(() => ({ left: l.value, top: t.value, width: r.value - l.value, height: b.value - t.value, opacity: seen.value }));
+  // The white labels stay put on the grid while the window over them moves.
+  const copy = useAnimatedStyle(() => ({ transform: [{ translateX: -l.value }, { translateY: -t.value }] }));
   return (
-    <Animated.View pointerEvents="none" style={[styles.indicator, style]}>
-      <LinearGradient colors={BRAND_GRADIENT} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, styles.round]} />
+    <Animated.View pointerEvents="none" style={[styles.indicator, box]}>
+      <LinearGradient colors={BRAND_GRADIENT} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+      <Animated.View style={[StyleSheet.absoluteFill, copy]}>
+        {ALLOWED_INTERVALS.map((m) => {
+          const at = rects[m];
+          if (!at) return null;
+          return (
+            <View key={m} style={[styles.copy, { left: at.x, top: at.y, width: at.width, height: at.height }]}>
+              <TileLabel m={m} current={current} suggested={suggestedAt === m} onColor />
+            </View>
+          );
+        })}
+      </Animated.View>
     </Animated.View>
   );
 }
 
-/** A soft pulse around the tile your partner suggested, so it asks to be looked at. */
+/**
+ * Around the tile your partner suggested: a ripple that runs in from its edge, again and again,
+ * like a sonar ping. It asks to be looked at without blinking. Reduce Motion: a still pink edge.
+ */
 function SuggestedPulse() {
   const reduced = useReducedMotion();
   const t = useSharedValue(0);
   useEffect(() => {
-    if (!reduced) t.value = withRepeat(withSequence(withTiming(1, { duration: 900 }), withTiming(0, { duration: 900 })), -1, false);
+    if (!reduced) t.value = withRepeat(withTiming(1, { duration: 1500, easing: ease.decelerate }), -1, false);
   }, [reduced, t]);
-  const style = useAnimatedStyle(() => ({ opacity: 0.35 + 0.65 * t.value, transform: [{ scale: 1 + 0.04 * t.value }] }));
-  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.pulse, { borderColor: c.brand }, style]} />;
+  const ripple = useAnimatedStyle(() => ({ opacity: reduced ? 0 : 0.9 * (1 - t.value), transform: [{ scale: 1 - 0.22 * t.value }] }));
+  return (
+    <>
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.pulse, { borderColor: c.brand }]} />
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.pulse, { borderColor: c.brand }, ripple]} />
+    </>
+  );
 }
 
 export function IntervalSheet({
@@ -98,7 +152,6 @@ export function IntervalSheet({
       </Text>
 
       <View style={styles.grid} accessibilityRole="radiogroup" accessibilityLabel="Sharing interval">
-        <Indicator rect={rects[current] ?? null} />
         {ALLOWED_INTERVALS.map((m) => {
           const selected = m === current;
           const suggested = proposal?.minutes === m;
@@ -114,21 +167,14 @@ export function IntervalSheet({
                 const r = e.nativeEvent.layout;
                 setRects((all) => (all[m] && all[m].x === r.x && all[m].y === r.y && all[m].width === r.width ? all : { ...all, [m]: r }));
               }}
-              style={[styles.tile, { borderColor: selected ? "transparent" : c.border, backgroundColor: selected ? "transparent" : c.glass }]}
+              style={[styles.tile, { borderColor: c.border, backgroundColor: c.glass }]}
             >
               {suggested && !selected && <SuggestedPulse />}
-              <Text weight="heavy" style={styles.num}>
-                {m === 60 ? "60" : String(m)}
-              </Text>
-              <Text variant="xs" weight="bold" tone={selected ? "onBrand" : "secondary"}>
-                min
-              </Text>
-              <Text variant="xs" serif tone={selected ? "onBrand" : suggested ? "brand" : "muted"} style={styles.note}>
-                {selected ? "now" : suggested ? "suggested" : NOTE[m]}
-              </Text>
+              <TileLabel m={m} current={current} suggested={suggested} />
             </PressableScale>
           );
         })}
+        <Indicator rects={rects} current={current} suggestedAt={proposal?.minutes} />
       </View>
 
       {proposal &&
@@ -171,8 +217,8 @@ export function IntervalSheet({
 const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
   tile: { width: "31.5%", aspectRatio: 1, borderRadius: radius.lg, borderWidth: 1.5, alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  round: { borderRadius: radius.lg },
-  indicator: { position: "absolute", borderRadius: radius.lg },
+  indicator: { position: "absolute", borderRadius: radius.lg, overflow: "hidden" },
+  copy: { position: "absolute", alignItems: "center", justifyContent: "center" },
   pulse: { borderRadius: radius.lg, borderWidth: 2 },
   num: { fontSize: 36, lineHeight: 38, letterSpacing: -1.5, color: c.text },
   note: { marginTop: 2 },

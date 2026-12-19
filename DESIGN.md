@@ -133,6 +133,7 @@ Motion explains change and makes things feel physical. Built with Reanimated.
 - **Code input:** one focus ring for the row glides between boxes, its leading edge moving first so it stretches in transit. Characters drop in and land with a small overshoot while the box gives under them; Backspace lets them fall out. A paste cascades in left to right. When complete, the ring opens to wrap the whole code and turns lime, then a wave runs along the row.
 - **Code tiles:** dealt from a small messy stack in the middle of the row, one after another, each turning from its stacked angle to its resting tilt and landing with a bounce. A new code deals again.
 - **Fields:** on focus the edge warms to hot pink, the panel lightens and a glow blooms, while the label and icon cross over to pink, all on one clamped spring. An error shudders the field once, turns the edge red and unfolds the message from under the field while the fields below make room. Show password makes the eye blink: it shuts, swaps, and opens.
+- **Interval picker:** the gradient block travels between tiles like a drop of liquid, leading edges first, so it stretches toward its target (in both directions across rows) and settles. It carries a white copy of the labels clipped to its shape, so labels turn white exactly where it passes. The tile your partner suggested pings with a ripple that runs in from its edge.
 - **Errors:** a short shake on the form or code input, with an error haptic.
 
 ## 6. Intro sequence
