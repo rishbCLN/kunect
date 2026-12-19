@@ -76,17 +76,31 @@ check(`ending deletes every shared location and suggestion (left ${left})`, () =
 check("an ended connection can't come back", () => activate("ab"), { rejects: true });
 check("after it ends, both are free to connect again", () => connect("bc", "b", "c"), { rejects: false });
 
+db.prepare("INSERT INTO blocks VALUES ('b', 'c', ?)").run(t);
+db.prepare("UPDATE connections SET status = 'ended', ended_at = ?, ended_by = 'c', end_reason = 'cancelled' WHERE id = 'bc'").run(t);
+check("a blocked person can't send a request", () => connect("cb2", "c", "b"), { rejects: true });
+check("nor can the person who blocked them, until they unblock", () => connect("bc2", "b", "c"), { rejects: true });
+check("nobody blocks themselves", () => db.prepare("INSERT INTO blocks VALUES ('c', 'c', ?)").run(t), { rejects: true });
+check("an expired request ends with no one named as ending it", () => {
+  connect("ca", "c", "a");
+  db.prepare("UPDATE connections SET status = 'ended', ended_at = ?, end_reason = 'cancelled' WHERE id = 'ca'").run(t);
+}, { rejects: false });
+db.prepare("INSERT INTO rate_limits VALUES ('login:email:x', 3, ?)").run(t);
+check("rate limit counts can't go below zero", () => db.prepare("UPDATE rate_limits SET count = -1 WHERE key = 'login:email:x'").run(), { rejects: true });
+
 for (let i = 0; i < 60; i++) db.prepare("INSERT INTO notifications (id, user_id, type, message, created_at) VALUES (?, 'a', 'paused', 'm', ?)").run(`n${i}`, t + i);
 const alerts = db.prepare("SELECT count(*) FROM notifications WHERE user_id = 'a'").pluck().get();
 check(`only the newest 50 alerts are kept (found ${alerts})`, () => { if (alerts !== 50) throw new Error(String(alerts)); }, { rejects: false });
 
 db.prepare("INSERT INTO sessions VALUES ('h', 'a', ?, ?, ?)").run(t, t, t + 1000);
+db.prepare("INSERT INTO blocks VALUES ('a', 'b', ?)").run(t);
 check("deleting an account removes everything that is theirs", () => {
   db.prepare("DELETE FROM users WHERE id = 'a'").run();
   const rest = db
     .prepare(
       `SELECT (SELECT count(*) FROM sessions WHERE user_id = 'a') + (SELECT count(*) FROM notifications WHERE user_id = 'a')
-            + (SELECT count(*) FROM connection_members WHERE user_id = 'a') + (SELECT count(*) FROM connections WHERE 'a' IN (requester_id, addressee_id))`,
+            + (SELECT count(*) FROM connection_members WHERE user_id = 'a') + (SELECT count(*) FROM connections WHERE 'a' IN (requester_id, addressee_id))
+            + (SELECT count(*) FROM blocks WHERE 'a' IN (blocker_id, blocked_id))`,
     )
     .pluck()
     .get();

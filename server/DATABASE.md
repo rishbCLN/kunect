@@ -23,6 +23,10 @@ Every feature, and the data it depends on:
 | Profile: emoji, color vibe, status line | user | `emoji`, `vibe`, `mood` |
 | Profile counts (days together, check-ins) | connection, `share_count` | `share_count` (by trigger) |
 | Delete account | everything of theirs | delete it all, tell the partner |
+| Rate limits (sign-in, sign-up, codes) | count for a key | count, window start (0003) |
+| Block / unblock | blocks of a person | `blocks` row (0003) |
+| Request expiry (7 days) | pending connections by age | connection status (0003) |
+| Sign out everywhere, change password | | delete a person's sessions |
 
 Two queries run on every poll (every 10 seconds per signed-in screen): "this person's open
 connection" and "latest point of a person in a connection". Both are served by an index.
@@ -67,9 +71,11 @@ One row per signed-in phone.
 | --- | --- | --- |
 | token_hash | TEXT | primary key: SHA-256 of the token. The token itself is never stored |
 | user_id | TEXT | → users, deleted with the user |
-| created_at, last_seen_at, expires_at | INTEGER | expires 30 days after sign-in; `last_seen_at` is refreshed at most once an hour |
+| created_at, last_seen_at, expires_at | INTEGER | expires 30 days after last use (moved forward when `last_seen_at` is refreshed, at most once an hour), and never later than a year after sign-in |
 
 Indexes: by user, by expiry (expired rows are cleared at each sign-in).
+Passwords are stored as `v2$` + bcrypt of the password's SHA-256 (base64), so no part of a long
+password is ignored; older plain bcrypt hashes still work and are replaced at the next sign-in.
 The phone keeps the token in its secure storage and sends it as `Authorization: Bearer <token>`. Signing out or deleting the account ends the session immediately.
 
 ### connections
@@ -82,7 +88,7 @@ The relationship between exactly two people.
 | interval_minutes | INTEGER | one of 5, 10, 15, 30, 60 (default 15) |
 | created_at, activated_at, sharing_since | INTEGER | `active` needs activated_at and sharing_since |
 | paused_by, paused_at | TEXT, INTEGER | set together; only while active; only one of the two people |
-| ended_at, ended_by, end_reason | | `ended` needs ended_at and a reason: disconnected, declined, cancelled, account_deleted |
+| ended_at, ended_by, end_reason | | `ended` needs ended_at and a reason: disconnected, declined, cancelled, account_deleted. A request that expires after 7 days ends as `cancelled` with no `ended_by` |
 
 Ended connections are kept (without any locations) so the history of who ended what is clear.
 
@@ -114,6 +120,15 @@ connection, and only for an interval different from the current one.
 
 Index `(connection_id, user_id, recorded_at DESC)` answers "latest point" with one lookup.
 
+### rate_limits (0003)
+One row per key, such as `login:email:ann@example.com` or `pair:user:<id>`: `count` and
+`window_start`. A fixed window: once the rule's window (in `src/lib/limits.ts`) has passed, the
+count starts again. Rows older than two days are deleted as new ones are written.
+
+### blocks (0003)
+`(blocker_id, blocked_id)` primary key, `created_at`. A trigger refuses any new connection
+between two people when either has blocked the other. Deleted with either user.
+
 ### notifications
 `id`, `user_id`, `type` (one of the 11 alert kinds), `message`, `created_at`, `read_at`
 (empty while unread). Indexes: newest per person, and a partial index on unread alerts for the badge.
@@ -134,7 +149,8 @@ enforces the same rules again, so a bug can't quietly break one:
 | No long location history | trigger keeps only the 20 newest points per person per connection |
 | Alerts don't pile up | trigger keeps the 50 newest per person |
 | Only agreed intervals | `CHECK (interval_minutes IN (5, 10, 15, 30, 60))` |
-| Deleting an account deletes their data | `ON DELETE CASCADE` from users to sessions, alerts, locations, connections |
+| Deleting an account deletes their data | `ON DELETE CASCADE` from users to sessions, alerts, locations, connections, blocks |
+| No request between people where one blocked the other | `BEFORE INSERT` trigger on `connections` |
 
 `npm run db:check` proves each of these against a throwaway database.
 
@@ -144,7 +160,9 @@ enforces the same rules again, so a bug can't quietly break one:
 | --- | --- |
 | Locations | the 20 newest per person, and only while the connection is active |
 | Alerts | the 50 newest per person |
-| Sessions | 30 days, or until sign-out |
+| Sessions | 30 days after last use (a year at most), or until sign-out, a password change (other phones) or sign out everywhere |
+| Rate-limit counts | until their window ends; deleted after two days |
+| Pending requests | 7 days, then they end by themselves |
 | Account | until the person deletes it, which removes everything above |
 
 ## 6. Migrations
@@ -159,5 +177,6 @@ enforces the same rules again, so a bug can't quietly break one:
 | --- | --- |
 | `0001_initial_schema.sql` | all tables, indexes and consent triggers |
 | `0002_profiles_and_stats.sql` | `users.emoji`, `users.vibe`, `users.mood`, `connection_members.share_count` and its trigger |
+| `0003_auth_protections.sql` | `rate_limits`, `blocks` and its trigger, indexes for decline cooldowns and request expiry |
 
 A database made with 0001 is upgraded in place the next time the server starts; nothing is lost.

@@ -1,11 +1,12 @@
 import { destroySession, requireUserId } from "@/lib/auth";
-import { route } from "@/lib/errors";
+import { readJson, route } from "@/lib/errors";
 import { deleteAccount } from "@/lib/kunect";
 
-/** Deletes the account, ends any connection and removes all of the user's data. */
-export const DELETE = route(async () => {
+/** Deletes the account, ends any connection and removes all of the user's data: { password }. */
+export const DELETE = route(async (req) => {
   const userId = await requireUserId();
-  await deleteAccount(userId);
+  const body = await readJson(req);
+  await deleteAccount(userId, body.password);
   await destroySession();
   return { ok: true };
 });

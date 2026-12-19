@@ -88,8 +88,8 @@ Your **profile** inside the app (tap your avatar, top right) shows which address
 ### Try it with two people
 
 1. Run `npm run seed` in `server/` to get two demo accounts:
-   - `asha@example.com` / `kunect123` (invite code `ASHA22`)
-   - `rohan@example.com` / `kunect123` (invite code `ROHAN2`)
+   - `asha@example.com` / `close by choice` (invite code `ASHA22`)
+   - `rohan@example.com` / `close by choice` (invite code `ROHAN2`)
    Both come with an emoji, a color and a status line, so the screens look lived in.
 2. Open the app on **two phones** (both with Expo Go, both pointed at the same server). Sign in as a different person on each, or create two new accounts.
 3. On one phone, enter the other person's invite code and send the request. On the other phone, accept it.
@@ -173,10 +173,12 @@ app/
                              motion (easing, springs), moments, storage, format, types
 
 server/
-├── db/migrations/           Numbered SQL migrations (0001 schema, 0002 profiles and counts)
+├── db/migrations/           Numbered SQL migrations (0001 schema, 0002 profiles and counts,
+│                            0003 rate limits and blocks)
 ├── db/database.mjs          Opens SQLite, sets pragmas, applies migrations
 ├── src/app/api/             The API routes
-├── src/lib/                 kunect.ts (rules), auth.ts (sessions), db.ts, errors.ts, types.ts
+├── src/lib/                 kunect.ts (rules), auth.ts (sessions), limits.ts (rate limits),
+│                            passwords.ts (rules, hashing), db.ts, errors.ts, types.ts
 ├── scripts/                 seed, reset, migrate, check-db, check-api
 └── DATABASE.md              The database design
 ```
@@ -191,10 +193,12 @@ All endpoints take and return JSON. Everything except sign up and sign in needs 
 | POST | `/api/auth/signup` | `{ name, email, password }` | Create an account; returns `{ ok, token }` |
 | POST | `/api/auth/login` | `{ email, password }` | Sign in; returns `{ ok, token }` |
 | POST | `/api/auth/logout` | – | End this session |
-| DELETE | `/api/account` | – | Delete the account and all its data |
+| POST | `/api/auth/logout-all` | – | Sign out on every phone |
+| POST | `/api/account/password` | `{ current, password }` | Change your password; signs out every other phone |
+| DELETE | `/api/account` | `{ password }` | Delete the account and all its data |
 | GET | `/api/state` | – | Everything the app shows |
 | POST | `/api/connection/request` | `{ code }` | Send a request to the owner of an invite code |
-| POST | `/api/connection/respond` | `{ accept: boolean }` | Accept or decline a request |
+| POST | `/api/connection/respond` | `{ accept: boolean, block?: boolean }` | Accept or decline a request; `block` with a decline stops that person asking again |
 | POST | `/api/connection/cancel` | – | Cancel your own pending request |
 | POST | `/api/connection/pause` | `{ paused: boolean }` | Pause or resume sharing for both |
 | POST | `/api/connection/interval` | `{ action: "propose", minutes }` / `{ action: "accept" }` / `{ action: "decline" }` | Suggest, accept, decline or withdraw an interval change |
@@ -202,6 +206,27 @@ All endpoints take and return JSON. Everything except sign up and sign in needs 
 | POST | `/api/location` | `{ lat, lng, accuracy }` | Share your location (refused if too early, paused or not connected) |
 | POST | `/api/notifications/read` | – | Mark all alerts read |
 | POST | `/api/profile` | `{ name?, emoji?, vibe?, mood? }` | Change your name, emoji, color vibe or status line (send `null` to clear one) |
+| POST | `/api/profile/code` | – | Get a new invite code; the old one stops working |
+| DELETE | `/api/blocks` | `{ id }` or `{ all: true }` | Unblock one person or everyone |
+
+### Sign-in and pairing protections
+
+Following the OWASP Authentication Cheat Sheet and NIST SP 800-63B:
+
+| What | Rule |
+| --- | --- |
+| Wrong passwords | 10 per email in 15 minutes (counted even for emails with no account, so the limit reveals nothing), and 50 per network address. Then a wait, never a permanent lock. A right password clears the count. |
+| New accounts | 10 an hour per network address, 300 an hour overall |
+| Invite codes | Every request counts as a lookup: 10 an hour per person, 30 per address. Codes are 6 of 32 characters, so guessing one would take tens of thousands of years. You can get a new code any time (5 a day); the old one stops working. |
+| After a no | The same person can ask you again after 24 hours, or 7 days if you've said no twice in a month. **Decline and block** stops them for good; they're only told it was declined, and they see the same "can't be used right now" message as for a busy code. Unblock from your profile. |
+| Unanswered requests | End by themselves after 7 days; both people are told. |
+| Passwords | At least 8 characters, up to 256 (passphrases welcome), no symbol rules. The most common breached passwords and passwords made of your email or name are refused. Long passwords are never cut short (they're SHA-256'd before bcrypt; older accounts upgrade at sign-in). |
+| Sign-in messages | One message for a wrong email or a wrong password, with the same timing either way |
+| Sessions | Token in the phone's secure storage, only its hash on the server. Ends after 30 days without use, or a year after sign-in. Change password (asks for the current one) signs out every other phone; **Sign out everywhere** ends them all. Deleting the account asks for the password. |
+
+Rate-limited replies are HTTP 429 with a `Retry-After` header and a `retryAfter` field (seconds).
+
+Per-address limits need the real address, which a server that phones reach directly can't know for sure (anyone can send an `X-Forwarded-For` header). Run the server behind a reverse proxy that adds it (nginx with `$proxy_add_x_forwarded_for`, Caddy, a cloud load balancer) and set `KUNECT_TRUST_PROXY=1`. Without it, the per-account limits and the overall sign-up limit still apply.
 
 ---
 
@@ -216,11 +241,11 @@ All endpoints take and return JSON. Everything except sign up and sign in needs 
 | `npm run seed` | Add the two demo accounts (safe to run twice) |
 | `npm run reset` | Delete the database |
 | `npm run db:migrate` | Apply and list migrations |
-| `npm run db:check` | 25 checks that the database itself enforces the consent rules |
-| `npm run check:api` | 84 end-to-end API checks (start the server first; pass another URL as an argument if needed) |
+| `npm run db:check` | 30 checks that the database itself enforces the consent rules |
+| `npm run check:api` | 145 end-to-end API checks. Start the server first with `KUNECT_TRUST_PROXY=1` (so the per-address limits can be checked) on a throwaway database; set `KUNECT_DATA_DIR` for the checks too so the 7-day expiry can be checked. Pass another URL as an argument if needed. |
 | `npm run typecheck` | TypeScript check |
 
-Optional settings: copy `server/.env.example` to `server/.env.local` to set `KUNECT_DATA_DIR` (where the database lives) or `PORT`.
+Optional settings: copy `server/.env.example` to `server/.env.local` to set `KUNECT_DATA_DIR` (where the database lives), `PORT`, or `KUNECT_TRUST_PROXY=1` (only behind a reverse proxy, see above).
 
 **app/**
 
@@ -239,4 +264,4 @@ Optional settings: copy `server/.env.example` to `server/.env.local` to set `KUN
 - **Plain HTTP on your own network.** Fine for development. For a real deployment, put the server behind HTTPS on a host both phones can reach.
 - **The map** uses Apple Maps on iPhone and Google Maps on Android, as Expo Go provides them, both in a dark style.
 - **No photos yet.** Avatars are an emoji or initials on your chosen color. Photo avatars would need image upload and storage on the server.
-- No email verification, password reset or sign-in rate limiting yet.
+- **No email yet**, so no email verification and no "forgot password" link. Both need an email service (Resend, Postmark, SES). Until then, sign-up says when an email already has an account (OWASP's fully silent version sends an activation email instead), and a forgotten password means a new account. Sign-up is rate-limited to make that hard to abuse.
