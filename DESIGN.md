@@ -128,7 +128,8 @@ Motion explains change and makes things feel physical. Built with Reanimated.
 - **Entries:** stages rise in on a spring; bubbles and cards slide in from the right one after another; code tiles and stickers pop in with a bouncy zoom.
 - **Alive things:** the partner's ring breathes, live and waiting pills pulse, the swirl ring turns once every 16 seconds, a heart bounces between you while a request waits, the check-in ring drains in real time.
 - **Profile:** slides in from the right; the milestone bar fills on a spring.
-- **Sheets:** float up on a soft spring with blur behind; toasts drop in as pills.
+- **Sheets:** float up on a soft spring with blur behind. Grab them anywhere: the header drags directly, and content scrolled to the top hands a downward pull to the sheet. Grabbing mid-flight catches it where it is. Letting go projects the throw with the system scroll deceleration (0.998) and closes if it would land past half the sheet's height, leaving at the thrown speed. Up-pulls rubber-band to 28 points at most. Past a third of its height the grabber bends into a down-chevron with a detent haptic. The content trails the panel on a softer spring for follow-through.
+- **Toasts:** drop in as pills.
 - **Errors:** a short shake on the form or code input, with an error haptic.
 
 ## 6. Intro sequence
