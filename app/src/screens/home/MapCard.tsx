@@ -92,6 +92,16 @@ export function MapCard({ connection, me, myLatest, partnerLatest, now }: { conn
     );
   }
 
+  // The map never follows a pin around, but when someone new appears on it (your partner's
+  // first share, or sharing coming back after a pause) it frames both of you once, so their pin
+  // isn't left off screen.
+  const ready = useRef(false);
+  const shownCount = useRef(points.length);
+  useEffect(() => {
+    if (ready.current && points.length > shownCount.current) fit();
+    shownCount.current = points.length;
+  }, [points.length]);
+
   const first = points[0]?.loc;
   // Map markers are drawn as still images on the phone for speed. While a pin is dropping in,
   // let the map redraw it every frame; afterwards, freeze it again.
@@ -111,7 +121,10 @@ export function MapCard({ connection, me, myLatest, partnerLatest, now }: { conn
           ref={map}
           style={StyleSheet.absoluteFill}
           initialRegion={{ latitude: first.lat, longitude: first.lng, latitudeDelta: 0.05, longitudeDelta: 0.05 }}
-          onMapReady={fit}
+          onMapReady={() => {
+            ready.current = true;
+            fit();
+          }}
           userInterfaceStyle="dark"
           customMapStyle={DARK_MAP}
           showsPointsOfInterests={false}
