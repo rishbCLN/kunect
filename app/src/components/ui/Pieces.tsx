@@ -218,7 +218,7 @@ const nudge = new Keyframe({
   .reduceMotion(ReduceMotion.System);
 
 /** A message inside the flow of a screen, with optional actions. */
-export function Banner({ tone = "info", title, children, action, emoji }: { tone?: BannerTone; title?: string; children: ReactNode; action?: ReactNode; emoji?: string }) {
+export function Banner({ tone = "info", title, children, action, emoji, icon }: { tone?: BannerTone; title?: string; children: ReactNode; action?: ReactNode; emoji?: string; /** In place of the tone's usual icon. */ icon?: keyof typeof Feather.glyphMap }) {
   const bg = { info: c.accentSoft, warning: c.warningSoft, danger: c.dangerSoft, success: c.successSoft }[tone];
   const fg = { info: c.accent, warning: c.warning, danger: c.danger, success: c.success }[tone];
   return (
@@ -231,7 +231,7 @@ export function Banner({ tone = "info", title, children, action, emoji }: { tone
     >
       <Animated.View entering={iconIn}>
         <Animated.View entering={tone === "warning" ? nudge : undefined}>
-          {emoji ? <Text variant="lg">{emoji}</Text> : <Feather name={BANNER_ICON[tone]} size={18} color={fg} style={styles.bannerIcon} />}
+          {emoji ? <Text variant="lg">{emoji}</Text> : <Feather name={icon ?? BANNER_ICON[tone]} size={18} color={fg} style={styles.bannerIcon} />}
         </Animated.View>
       </Animated.View>
       <View style={styles.bannerBody}>

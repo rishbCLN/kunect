@@ -51,7 +51,7 @@ function ChangePassword({ state, actions, pending }: { state: StateResponse; act
     <Animated.View style={[styles.block, shake]} layout={layout()}>
       <Label>change password</Label>
       {error && (
-        <Banner tone="danger" key="error">
+        <Banner tone="danger" icon="alert-circle" key="error">
           {error}
         </Banner>
       )}
@@ -147,7 +147,7 @@ function DeleteAccount({ state, actions }: { state: StateResponse; actions: Kune
           : "Your account and alerts are deleted. This can't be undone."}
       </Text>
       {error && (
-        <Banner tone="danger" key="error">
+        <Banner tone="danger" icon="alert-circle" key="error">
           {error}
         </Banner>
       )}

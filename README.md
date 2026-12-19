@@ -158,6 +158,8 @@ app/
     ├── screens/
     │   ├── Intro.tsx        The animated intro (plays once, skippable, replay from your profile)
     │   ├── AuthScreen.tsx   Sign in / create account, server address
+    │   ├── SecuritySheet.tsx  Change password, sign out everywhere, blocked people,
+    │   │                      delete account (asks for the password)
     │   ├── ProfileScreen.tsx  Your profile: swirl avatar, counts, milestones, moments,
     │   │                      vibe / emoji / status, invite code, account
     │   ├── AlertsSheet.tsx

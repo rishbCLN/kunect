@@ -18,14 +18,24 @@ const COMMON = ["password", "12345678", "123456789", "qwerty", "iloveyou", "abc1
 
 export type Strength = 0 | 1 | 2 | 3 | 4;
 
+/** True for the passwords people try first, or one made of your own email or name. */
+export function isGuessable(password: string, about: { email?: string; name?: string } = {}): boolean {
+  const flat = password.toLowerCase().replace(/\s+/g, "");
+  const local = about.email?.split("@")[0]?.toLowerCase() ?? "";
+  return (
+    COMMON.some((w) => flat.includes(w)) ||
+    /^(.)\1+$/.test(flat) ||
+    (local.length >= 4 && flat.includes(local)) ||
+    (!!about.name && flat === about.name.toLowerCase().replace(/\s+/g, ""))
+  );
+}
+
 /** 0: too short. 1: weak. 2: okay. 3: good. 4: strong. */
 export function strengthOf(password: string, about: { email?: string; name?: string } = {}): Strength {
   const length = [...password].length;
   if (length < 8) return 0;
   const flat = password.toLowerCase().replace(/\s+/g, "");
-  const local = about.email?.split("@")[0]?.toLowerCase() ?? "";
-  if (COMMON.some((w) => flat.includes(w)) || /^(.)\1+$/.test(flat) || (local.length >= 4 && flat.includes(local))) return 1;
-  if (about.name && flat === about.name.toLowerCase().replace(/\s+/g, "")) return 1;
+  if (isGuessable(password, about)) return 1;
   const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(password)).length;
   const unique = new Set(flat).size;
   let score = length >= 16 ? 3 : length >= 12 ? 2 : 1;
@@ -64,6 +74,7 @@ function Segment({ i, level }: { i: number; level: Strength }) {
 
 export function PasswordMeter({ password, email, name }: { password: string; email?: string; name?: string }) {
   const level = strengthOf(password, { email, name });
+  const guessable = level === 1 && isGuessable(password, { email, name });
   const l = LEVELS[level];
   return (
     <View style={styles.wrap} accessible accessibilityLabel={`Password strength: ${l.word}`} accessibilityLiveRegion="polite">
@@ -73,7 +84,13 @@ export function PasswordMeter({ password, email, name }: { password: string; ema
         ))}
       </View>
       <Text variant="xs" weight="semibold" style={{ color: l.color }}>
-        {password.length === 0 ? "8 or more characters. A short phrase works well." : level === 1 ? "weak: one of the first passwords people try" : l.word}
+        {password.length === 0
+          ? "8 or more characters. A short phrase works well."
+          : guessable
+            ? "weak: easy to guess, pick something less common"
+            : level === 1
+              ? "weak: a longer phrase is stronger"
+              : l.word}
       </Text>
     </View>
   );
