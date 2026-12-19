@@ -138,7 +138,9 @@ ok("cancel", await status("/api/connection/cancel", { token: B, body: {} }), 200
 ok("sign out", await status("/api/auth/logout", { token: A2, body: {} }), 200);
 ok("signed-out token refused", await status("/api/state", { token: A2 }), 401);
 ok("other phone still signed in", await status("/api/state", { token: A }), 200);
+ok("set a status before a request", await status("/api/profile", { token: B, body: { mood: "on the bus" } }), 200);
 ok("connect again", await status("/api/connection/request", { token: A, body: { code: codeB } }), 200);
+ok("requester can't read the status before a yes", (await state(A)).connection.partner.mood, null);
 ok("delete account", await status("/api/account", { token: B, method: "DELETE" }), 200);
 ok("deleted account's token refused", await status("/api/state", { token: B }), 401);
 ok("partner told about deletion", (await state(A)).notifications[0]?.message.includes("deleted their Kunect account"), true);

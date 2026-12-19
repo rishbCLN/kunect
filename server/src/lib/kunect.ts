@@ -478,11 +478,15 @@ export async function getState(userId: string): Promise<StateResponse> {
     if (c && c.status !== "ended") {
       const partnerId = partnerOf(c, userId);
       const proposal = getProposal(d, c.id);
+      const partner = toPersona(getUser(d, partnerId));
+      // A status line is for your partner. Whoever typed your code hasn't been accepted yet,
+      // so they don't get to read it.
+      if (c.status === "pending" && c.requester_id === userId) partner.mood = null;
       connection = {
         id: c.id,
         status: c.status,
         requestedByMe: c.requester_id === userId,
-        partner: toPersona(getUser(d, partnerId)),
+        partner,
         intervalMinutes: c.interval_minutes,
         shares: {
           mine: shareCount(d, c.id, userId),
