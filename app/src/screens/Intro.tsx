@@ -154,6 +154,14 @@ export function Intro({ onDone, onReveal }: { onDone: () => void; /** Called as 
   const progress = useSharedValue(0);
   const [skippable, setSkippable] = useState(true);
   const done = useRef(false);
+  const left = useRef(false);
+  // Every timer the intro starts, so skipping or unmounting can't leave one to fire later
+  // (a late `leave` would reveal the screen beneath during a replay of the intro).
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const later = useCallback((fn: () => void, ms: number) => {
+    timers.current.push(setTimeout(fn, ms));
+  }, []);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
   const finish = useCallback(() => {
     if (done.current) return;
@@ -162,6 +170,8 @@ export function Intro({ onDone, onReveal }: { onDone: () => void; /** Called as 
   }, [onDone]);
 
   const leave = useCallback(() => {
+    if (left.current) return;
+    left.current = true;
     setSkippable(false);
     onReveal?.();
     progress.value = withTiming(1, { duration: MS.exit });
@@ -171,10 +181,11 @@ export function Intro({ onDone, onReveal }: { onDone: () => void; /** Called as 
   }, [exit, finish, progress, onReveal]);
 
   const setTitle = useCallback(() => {
+    if (left.current) return;
     progress.value = withTiming(0.85, { duration: MS.title, easing: Easing.linear });
     title.value = withTiming(1, { duration: 900, easing: ease.standard });
-    setTimeout(leave, MS.title);
-  }, [leave, progress, title]);
+    later(leave, MS.title);
+  }, [leave, later, progress, title]);
 
   useEffect(() => {
     if (reduced) {
@@ -182,13 +193,14 @@ export function Intro({ onDone, onReveal }: { onDone: () => void; /** Called as 
       morph.value = 1;
       ringIn.value = withTiming(1, { duration: 400 });
       progress.value = withTiming(1, { duration: MS.reducedHold });
-      const t = setTimeout(leave, MS.reducedHold);
-      return () => clearTimeout(t);
+      later(leave, MS.reducedHold);
+      return;
     }
     line.value = withTiming(1, { duration: 1100, easing: ease.standard });
     ringIn.value = withDelay(100, withSpring(1, { damping: 12, stiffness: 80 }));
     progress.value = withTiming(0.3, { duration: MS.abstract, easing: Easing.linear });
-    const t = setTimeout(() => {
+    later(() => {
+      if (left.current) return; // skipped: don't start the next act under the exit
       progress.value = withTiming(0.5, { duration: MS.resolve, easing: Easing.linear });
       phase.value = withTiming(1, { duration: 700, easing: ease.pull });
       line.value = withTiming(0, { duration: 500, easing: ease.pull });
@@ -197,7 +209,6 @@ export function Intro({ onDone, onReveal }: { onDone: () => void; /** Called as 
         if (ok) runOnJS(setTitle)();
       });
     }, MS.abstract);
-    return () => clearTimeout(t);
     // Runs once, when the intro mounts; the values it uses don't change.
   }, []);
 
