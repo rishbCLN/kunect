@@ -49,6 +49,23 @@ const ToastContext = createContext<(message: string, tone?: Tone) => void>(() =>
 
 export const useToast = () => useContext(ToastContext);
 
+/**
+ * Where toasts are drawn. A sheet is a Modal, which is its own window above the app, so toasts
+ * drawn at the root would sit hidden behind it (an error from a sheet's button would show
+ * nowhere). While a sheet is open it places a <ToastOutlet /> inside itself and the toasts
+ * move there; the newest outlet wins, and with none they are drawn at the root.
+ */
+const OutletContext = createContext<{ claim: (id: number) => () => void; top: number | null; host: ReactNode } | null>(null);
+let nextOutlet = 1;
+
+export function ToastOutlet() {
+  const ctx = useContext(OutletContext);
+  const [id] = useState(() => nextOutlet++);
+  const claim = ctx?.claim;
+  useEffect(() => claim?.(id), [claim, id]);
+  return ctx && ctx.top === id ? <>{ctx.host}</> : null;
+}
+
 const VISIBLE_MS = 4000;
 /** Toasts shown at once; one more is kept (hidden at the back) so it can fade out, not vanish. */
 const MAX = 3;
@@ -252,6 +269,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [heights, setHeights] = useState<Record<number, number>>({});
   const next = useRef(1);
   const insets = useSafeAreaInsets();
+  const [outlets, setOutlets] = useState<number[]>([]);
+  const claim = useCallback((id: number) => {
+    setOutlets((list) => [...list, id]);
+    return () => setOutlets((list) => list.filter((x) => x !== id));
+  }, []);
+  const top = outlets.length ? outlets[outlets.length - 1] : null;
 
   const gone = useCallback((id: number) => {
     setItems((list) => list.filter((i) => i.id !== id));
@@ -286,14 +309,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const fanned = visible.reduce((sum, t) => sum + (heights[t.id] ?? EST_H) + GAP, 0);
   const hostH = visible.length === 0 ? 0 : expanded ? fanned : first + PEEK * (visible.length - 1) + 6;
 
+  const host = (
+    <View pointerEvents="box-none" style={[styles.host, { top: insets.top + space[2], height: hostH }]}>
+      {items.map((t, i) => (
+        <ToastItem key={t.id} item={t} index={i} expanded={expanded} offset={offsets[i] ?? 0} onGone={gone} onHeight={onHeight} onTap={toggle} />
+      ))}
+    </View>
+  );
+
   return (
     <ToastContext.Provider value={value}>
-      {children}
-      <View pointerEvents="box-none" style={[styles.host, { top: insets.top + space[2], height: hostH }]}>
-        {items.map((t, i) => (
-          <ToastItem key={t.id} item={t} index={i} expanded={expanded} offset={offsets[i] ?? 0} onGone={gone} onHeight={onHeight} onTap={toggle} />
-        ))}
-      </View>
+      <OutletContext.Provider value={{ claim, top, host }}>
+        {children}
+        {top === null && host}
+      </OutletContext.Provider>
     </ToastContext.Provider>
   );
 }

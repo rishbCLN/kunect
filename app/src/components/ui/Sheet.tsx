@@ -35,6 +35,7 @@ import { haptic, rubber, springs } from "../../lib/motion";
 import { radius, space, useTheme } from "../../lib/theme";
 import { IconButton } from "./IconButton";
 import { Text } from "./Text";
+import { ToastOutlet } from "./Toast";
 
 /** Past this share of its height the grabber arms (chevron + haptic). */
 const ARM_AT = 0.33;
@@ -221,6 +222,8 @@ export function Sheet({
             </Animated.View>
           </GestureDetector>
         </Animated.View>
+        {/* Toasts (an action's error, a new alert) show above the sheet, not hidden behind it. */}
+        {mounted && <ToastOutlet />}
       </GestureHandlerRootView>
     </Modal>
   );
