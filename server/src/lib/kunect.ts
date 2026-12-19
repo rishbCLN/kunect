@@ -344,6 +344,15 @@ function getProposal(d: Db, connectionId: string): ProposalRow | undefined {
     | undefined;
 }
 
+/**
+ * Sets the agreed interval. The "gone quiet" clock starts again from now: under the old interval
+ * a partner may not have been due for a long time, and must not be reported as quiet for that.
+ */
+function changeInterval(d: Db, connectionId: string, minutes: number) {
+  d.prepare("UPDATE connections SET interval_minutes = ?, sharing_since = ? WHERE id = ?").run(minutes, now(), connectionId);
+  d.prepare("UPDATE connection_members SET quiet_alert_sent = 0 WHERE connection_id = ?").run(connectionId);
+}
+
 export async function proposeInterval(userId: string, rawMinutes: unknown): Promise<void> {
   const minutes = Number(rawMinutes);
   if (!ALLOWED_INTERVALS.includes(minutes as (typeof ALLOWED_INTERVALS)[number])) {
@@ -354,7 +363,7 @@ export async function proposeInterval(userId: string, rawMinutes: unknown): Prom
     const existing = getProposal(d, c.id);
     if (existing && existing.proposed_by !== userId && existing.minutes === minutes) {
       // Both partners now want the same interval: that's agreement.
-      d.prepare("UPDATE connections SET interval_minutes = ? WHERE id = ?").run(minutes, c.id);
+      changeInterval(d, c.id, minutes);
       d.prepare("DELETE FROM interval_proposals WHERE connection_id = ?").run(c.id);
       notify(d, existing.proposed_by, "interval_accepted", `${nameOf(d, userId)} agreed. You now share every ${minutes} minutes.`);
       return;
@@ -387,7 +396,7 @@ export async function respondToInterval(userId: string, accept: boolean): Promis
     }
     d.prepare("DELETE FROM interval_proposals WHERE connection_id = ?").run(c.id);
     if (accept) {
-      d.prepare("UPDATE connections SET interval_minutes = ? WHERE id = ?").run(p.minutes, c.id);
+      changeInterval(d, c.id, p.minutes);
       notify(d, p.proposed_by, "interval_accepted", `${nameOf(d, userId)} agreed. You now share every ${p.minutes} minutes.`);
     } else {
       notify(d, p.proposed_by, "interval_declined", `${nameOf(d, userId)} kept the interval at every ${c.interval_minutes} minutes.`);
