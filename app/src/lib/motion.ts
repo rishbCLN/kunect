@@ -57,6 +57,42 @@ export const springs = {
   hero: { damping: 22, stiffness: 170, mass: 1, ...sys },
 } satisfies Record<string, WithSpringConfig>;
 
+/**
+ * Press physics: how a tappable surface reacts to a finger. Read by `usePressPhysics`.
+ * The numbers are small on purpose; a press should feel physical, never wobbly.
+ */
+export const press = {
+  /** How far a pill sinks under the finger (1 = no change). */
+  scale: 0.965,
+  /** Most tilt (degrees) a surface takes toward the finger. Wide pills tilt less. */
+  tiltX: 7,
+  tiltY: 9,
+  /** Tilt budget in "degree-points": tiltY = min(tiltY, tiltBudget / width). */
+  tiltBudget: 1100,
+  /** How far (points) the surface follows a finger that drags while pressed, after rubber-banding. */
+  pull: 10,
+  /** How much the surface stretches along the drag at full pull. */
+  stretch: 0.045,
+  /** Outside the edges by this much, the press lets go (matches Pressable's own retention). */
+  retain: { top: 20, left: 20, right: 20, bottom: 30 },
+  /** Touch light: how long it takes to bloom in, and the commit flash that spreads from it. */
+  lightIn: 90,
+  flash: 420,
+  /** Perspective for press tilts: lower = deeper 3D. */
+  perspective: 600,
+} as const;
+
+/**
+ * iOS-style rubber band: the further you pull, the less it follows, and it never passes `limit`.
+ * `d` is the raw distance, `dim` the size it's measured against.
+ */
+export function rubber(d: number, limit: number, dim: number): number {
+  "worklet";
+  const c = 0.55;
+  const r = (1 - 1 / ((Math.abs(d) * c) / dim + 1)) * limit;
+  return d < 0 ? -r : r;
+}
+
 /** Kept for older call sites: the press/release pair. */
 export const spring = springs.press;
 export const softSpring = springs.gentle;
