@@ -9,10 +9,10 @@ import { Hero } from "../../components/motion/Hero";
 import { Avatar } from "../../components/ui/Avatar";
 import { IconButton } from "../../components/ui/IconButton";
 import { Wordmark } from "../../components/ui/Logo";
-import { space } from "../../lib/theme";
+import { MASTHEAD, space } from "../../lib/theme";
 import type { StateResponse } from "../../lib/types";
 
-export const TOP_BAR_HEIGHT = 60;
+export const TOP_BAR_HEIGHT = MASTHEAD.height;
 
 export function TopBar({
   state,
@@ -53,7 +53,7 @@ export function TopBar({
       </Animated.View>
       <Animated.View style={[styles.bar, contents]}>
         <Animated.View style={mark}>
-          <Wordmark size={30} />
+          <Wordmark size={MASTHEAD.mark} masthead />
         </Animated.View>
         <View style={styles.actions}>
           <IconButton icon="bell" label="Alerts" badge={state?.unreadCount ?? 0} onPress={onAlerts} />

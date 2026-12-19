@@ -17,7 +17,7 @@ Dark, warm and a bit loud, like the apps people actually keep on their home scre
 
 | Screen | What's on it | Loud action |
 | --- | --- | --- |
-| Intro | Abstract shapes resolve into the two rings, then "kunect" and "*close, by choice*" | Skip intro |
+| Intro | Two people (their vibes and emoji) arrive, one asks, the other says yes, and their rings lock into the logo; "kunect" sets and flies into the top bar | Skip intro |
 | Sign up / sign in | Aura background, poster headline "stay close, *by choice*" with stickers, form on a panel, Server row | Let's go / Sign in |
 | A. Connect | "find your *person*", your code as tilted candy tiles with Copy and Share, a 6-box code input, three tilted promise cards | Send request |
 | B. Request sent | Both avatars on an aura card with a heart bouncing between them, "waiting on Rohan *to say yes*" | Cancel request (glass) |
@@ -146,14 +146,15 @@ Motion explains change and makes things feel physical. Built with Reanimated.
 
 ## 6. Intro sequence
 
-The first time Kunect opens, a short intro plays before the sign-in screen (about 4 seconds), on the dark background.
+The first time Kunect opens, a short film (about 4.7 seconds) tells the app's own story with the app's own pieces, then hands over to the screen beneath. One clock drives it all (`ACT` in `screens/Intro.tsx`).
 
-1. **Composition (about 1.3 s):** a hairline draws across the screen and abstract shapes spring in and float: a gradient half disc, a hot pink circle, a dashed violet ring, a hatched circle, a triangle outline, a bar, a wedge, a dot and a cross.
-2. **Resolve (about 0.85 s):** everything is pulled to the centre. The pink circle and the dashed ring morph into the two linked rings of the logo; the other shapes are absorbed.
-3. **Title (1.5 s):** once the rings lock, "kunect" sets letter by letter in heavy lowercase, a short gradient rule draws under it, and "*close, by choice*" fades up in the serif.
-4. **Exit (0.6 s):** the stage scales up slightly as it fades into the sign-in screen.
+1. **Two people arrive (0 to 1 s):** each person's vibe glows in from opposite corners (sunset from the lower left, lagoon from the upper right) over film grain, and two avatars with their emoji (🌻, 🎧) drop in on a spring, each with a breathing ring.
+2. **One asks (0.9 to 2 s):** a dashed line draws from edge to edge and a heart rides it, the way a waiting request looks at home. The other person's ring flashes lime and pings: yes.
+3. **They connect (1.9 to 2.9 s):** both are pulled together (slow start, decisive arrival). The emoji flick away, spinning; the fills drain; the vibe rings cross over to the brand gradient and lock into the logo's two rings with a small pop, a bloom of light and a light haptic. The two glows drift together behind it.
+4. **The name (2.7 to 3.75 s):** "kunect" sets letter by letter, each landing with a little overshoot, and the hot dot drops in last and bounces like a badge. "*close, by choice*" rises in the serif.
+5. **Hand-off (3.95 to 4.65 s):** the wordmark flies into the top bar (`MASTHEAD` in `lib/theme.ts`: 20 points from the left, centred in the 60-point bar) and shrinks to its size there, while the stage dissolves and the screen beneath settles in. That screen's own wordmark stays hidden until the flying one lands (`mastheadHandoff` in `Logo.tsx`), so there is never a double. It lands on the sign-in screen, or on home's top bar when replayed from the profile.
 
-It plays once per install, "Skip intro" ends it at any time, a hairline at the bottom shows progress, the profile has "Replay intro", and with reduced motion it is a short fade. The composition is sized to about 82% of the screen width.
+It plays once per install. "Skip intro" dissolves it at once. A hairline at the bottom shows progress. With Reduce Motion it's a still frame of the logo, name and tagline, held for a moment, then a fade.
 
 ## 7. Code structure
 
