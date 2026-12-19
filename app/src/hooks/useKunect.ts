@@ -53,7 +53,8 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
       setState(s);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onSignedOut();
-      else if (err instanceof ApiError && err.status === 0) setOffline(err.message);
+      // A slow poll that times out after a newer one already got through says nothing new.
+      else if (err instanceof ApiError && err.status === 0 && seq > appliedSeq.current) setOffline(err.message);
     }
   }, [onSignedOut]);
 
