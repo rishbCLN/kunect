@@ -136,6 +136,7 @@ Motion explains change and makes things feel physical. Built with Reanimated.
 - **Interval picker:** the gradient block travels between tiles like a drop of liquid, leading edges first, so it stretches toward its target (in both directions across rows) and settles. It carries a white copy of the labels clipped to its shape, so labels turn white exactly where it passes. The tile your partner suggested pings with a ripple that runs in from its edge.
 - **Profile pickers:** choices move the moment you tap and slide back if saving fails. The white vibe ring and the emoji highlight travel like the interval block (`useLiquidRect`, springs in `motion.liquid`). A new vibe floods out of its swatch; a new emoji hops into its cell with squash and stretch.
 - **Banners:** wait a beat, then drop a few points into place with a slight overshoot as they fade up, so a banner replacing another never overlaps it. The icon lands a beat later with a bounce, and a warning icon nudges once. Leaving, they lift and shrink away; what's below glides into place on a spring.
+- **Status pill:** a state change blends the pill and dot to the new colour, rolls the old word up and out and the new one up from below, and lets the width follow on a spring.
 - **Errors:** a short shake on the form or code input, with an error haptic.
 
 ## 6. Intro sequence

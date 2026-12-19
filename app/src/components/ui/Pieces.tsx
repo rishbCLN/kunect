@@ -2,9 +2,9 @@
 // the live/paused pill and banners.
 import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
-import Animated, { Easing, Keyframe, LinearTransition, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
+import Animated, { Easing, interpolateColor, Keyframe, LinearTransition, ReduceMotion, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 import { dur, ease } from "../../lib/motion";
 import { c, radius, space, VIBE, vibeOf } from "../../lib/theme";
 import { Avatar, type AvatarPerson } from "./Avatar";
@@ -103,30 +103,73 @@ export function PairPill({ a, b, size = 64, dim }: { a: AvatarPerson; b: AvatarP
 
 export type PillTone = "live" | "paused" | "waiting" | "neutral";
 
-/** A short state label. "live" pulses, so sharing is always noticeable. */
+/**
+ * A short state label. "live" and "waiting" send out a halo, so sharing is always noticeable.
+ * Changing state (live to paused, say) doesn't swap colours in one frame: the pill and dot blend
+ * to the new colour, the label rolls to the new word, and the pill's width follows on a spring.
+ * Reduce Motion: colours still blend; the word just changes.
+ */
 export function StatusPill({ tone, children, style }: { tone: PillTone; children: string; style?: StyleProp<ViewStyle> }) {
   const reduced = useReducedMotion();
   const color = { live: c.lime, paused: c.warning, waiting: c.brand, neutral: c.text2 }[tone];
   const bg = { live: c.limeSoft, paused: c.warningSoft, waiting: c.brandSoft, neutral: c.glassStrong }[tone];
   const pulse = useSharedValue(0);
+  const blend = useSharedValue(1);
+  const from = useRef({ color, bg });
+  const to = useRef({ color, bg });
 
   useEffect(() => {
     if ((tone === "live" || tone === "waiting") && !reduced) pulse.value = withRepeat(withTiming(1, { duration: 1700, easing: Easing.out(Easing.quad) }), -1, false);
     else pulse.value = 0;
   }, [tone, reduced, pulse]);
 
+  useEffect(() => {
+    if (to.current.color === color) return;
+    from.current = to.current;
+    to.current = { color, bg };
+    blend.value = 0;
+    blend.value = withTiming(1, { duration: dur.slow, easing: ease.standard });
+  }, [color, bg, blend]);
+
+  // The label rolls: the old word lifts out, then the new one rises in from below.
+  const [word, setWord] = useState(children);
+  const roll = useSharedValue(0); // 0 resting, -1 gone up, 1 waiting below
+  useEffect(() => {
+    if (children === word) return;
+    if (reduced) return setWord(children);
+    roll.value = withTiming(-1, { duration: dur.fast, easing: ease.accelerate }, (done) => {
+      if (!done) return;
+      runOnJS(setWord)(children);
+      roll.value = 1;
+      roll.value = withTiming(0, { duration: dur.base, easing: ease.decelerate });
+    });
+  }, [children]);
+  const label = useAnimatedStyle(() => ({ opacity: 1 - Math.abs(roll.value), transform: [{ translateY: roll.value * 9 }] }));
+
+  const fc = from.current;
   const halo = useAnimatedStyle(() => ({ opacity: 0.6 * (1 - pulse.value), transform: [{ scale: 1 + pulse.value * 1.8 }] }));
+  const pill = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(blend.value, [0, 1], [fc.bg, bg]) }));
+  const dot = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(blend.value, [0, 1], [fc.color, color]) }));
 
   return (
-    <View style={[styles.pill, { backgroundColor: bg }, style]} accessibilityRole="text" accessibilityLabel={children}>
+    <Animated.View
+      layout={LinearTransition.springify().damping(22).stiffness(260).reduceMotion(ReduceMotion.System)}
+      style={[styles.pill, style, pill]}
+      accessibilityRole="text"
+      accessibilityLabel={children}
+    >
       <View style={styles.dotWrap}>
         {(tone === "live" || tone === "waiting") && <Animated.View style={[styles.dot, styles.halo, { backgroundColor: color }, halo]} />}
-        <View style={[styles.dot, { backgroundColor: color }]} />
+        <Animated.View style={[styles.dot, dot]} />
       </View>
-      <Text variant="xs" weight="bold" style={{ color }}>
-        {children}
-      </Text>
-    </View>
+      <View style={styles.word}>
+        <Animated.View style={label}>
+          <Text variant="xs" weight="bold" style={{ color }}>
+            {word}
+          </Text>
+        </Animated.View>
+      </View>
+    </Animated.View>
   );
 }
 
@@ -218,6 +261,7 @@ const styles = StyleSheet.create({
   sectionLeft: { flexDirection: "row", alignItems: "baseline", gap: space[2], flexShrink: 1 },
   chip: { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 5, paddingHorizontal: 10, borderRadius: radius.full, alignSelf: "flex-start" },
   chipDot: { width: 7, height: 7, borderRadius: 4 },
+  word: { overflow: "hidden" },
   sticker: {
     backgroundColor: "#FFFFFF",
     alignItems: "center",
