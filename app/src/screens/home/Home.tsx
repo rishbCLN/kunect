@@ -1,8 +1,23 @@
 // The signed-in app: one screen whose stage follows the connection's state, plus the
 // profile (slides in from the right) and the alerts and interval sheets.
 import { useCallback, useEffect, useState } from "react";
-import { BackHandler, Platform, RefreshControl, StyleSheet, View } from "react-native";
-import Animated, { FadeOut, interpolate, ReduceMotion, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import { BackHandler, Platform, RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import Animated, {
+  cancelAnimation,
+  Easing,
+  FadeOut,
+  interpolate,
+  ReduceMotion,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withSpring,
+  withTiming,
+  type SharedValue,
+} from "react-native-reanimated";
 import { HeroProvider, useHeroes } from "../../components/motion/Hero";
 import { PullRings } from "../../components/motion/PullRings";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -265,15 +280,50 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
   );
 }
 
-/** Holds the shape of the screen while the first state loads. */
+/**
+ * Holds the shape of the screen while the first state loads: the person row, the Now card and
+ * the map, as dark shapes. One band of light sweeps across all of them, each shape a moment
+ * after the one above, so it reads as a single light crossing the page rather than separate
+ * blinking boxes. Reduce Motion: the shapes stay still.
+ */
 function Loading() {
-  const block = (h: number, r: number = radius.xl) => <View style={{ height: h, borderRadius: r, backgroundColor: c.surface }} />;
+  const reduced = useReducedMotion();
+  const { width } = useWindowDimensions();
+  const t = useSharedValue(0);
+  useEffect(() => {
+    if (!reduced) t.value = withRepeat(withTiming(1, { duration: 1500, easing: Easing.inOut(Easing.quad) }), -1, false);
+    return () => cancelAnimation(t);
+  }, [reduced, t]);
+  // Each shape's light starts a moment after the one before it (phase), top to bottom.
+  const shape = (n: number, w: number | "100%", h: number, r: number) => <Shimmer key={n} t={t} phase={n * 0.07} w={w} h={h} r={r} span={width} />;
   return (
     <Animated.View entering={enter.fade(150)} accessibilityLabel="Loading" style={styles.stage}>
-      {block(190)}
-      {block(320, radius.xxl)}
-      {block(360, radius.xxl)}
+      <View style={styles.skelRow}>
+        {[0, 1, 2, 3].map((i) => (
+          <View key={i} style={styles.skelBubble}>
+            {shape(i * 3, 64, 64, 32)}
+            {shape(i * 3 + 1, 52, 9, 5)}
+            {shape(i * 3 + 2, 38, 8, 4)}
+          </View>
+        ))}
+      </View>
+      {shape(12, "100%", 300, radius.xxl)}
+      {shape(13, "100%", 260, radius.xxl)}
     </Animated.View>
+  );
+}
+
+function Shimmer({ t, phase, w, h, r, span }: { t: SharedValue<number>; phase: number; w: number | "100%"; h: number; r: number; span: number }) {
+  const band = useAnimatedStyle(() => {
+    const p = (((t.value - phase) % 1) + 1) % 1;
+    return { transform: [{ translateX: -160 + p * (span + 320) }, { rotate: "16deg" }] };
+  });
+  return (
+    <View style={{ width: w, height: h, borderRadius: r, backgroundColor: c.surface, overflow: "hidden" }}>
+      <Animated.View style={[styles.band, band]}>
+        <LinearGradient colors={["rgba(255,255,255,0)", "rgba(255,255,255,0.07)", "rgba(255,255,255,0)"]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={StyleSheet.absoluteFill} />
+      </Animated.View>
+    </View>
   );
 }
 
@@ -283,4 +333,7 @@ const styles = StyleSheet.create({
   stage: { gap: space[4] },
   overlay: { zIndex: 20, elevation: 20 },
   clip: { overflow: "hidden", backgroundColor: c.bg },
+  skelRow: { flexDirection: "row", gap: space[4], paddingVertical: space[2] },
+  skelBubble: { alignItems: "center", gap: space[2] },
+  band: { position: "absolute", top: -40, bottom: -40, width: 120 },
 });
