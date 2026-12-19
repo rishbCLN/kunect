@@ -1,9 +1,10 @@
 // The signed-in app: one screen whose stage follows the connection's state, plus the
 // profile (slides in from the right) and the alerts and interval sheets.
 import { useCallback, useEffect, useState } from "react";
-import { BackHandler, RefreshControl, StyleSheet, View } from "react-native";
+import { BackHandler, Platform, RefreshControl, StyleSheet, View } from "react-native";
 import Animated, { FadeOut, interpolate, ReduceMotion, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { HeroProvider, useHeroes } from "../../components/motion/Hero";
+import { PullRings } from "../../components/motion/PullRings";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "../../components/ui/Button";
 import { Banner } from "../../components/ui/Pieces";
@@ -135,7 +136,8 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            tintColor={c.brand}
+            // iOS draws its own pull mark (PullRings); Android keeps the native spinner.
+            tintColor={Platform.OS === "ios" ? "transparent" : c.brand}
             colors={[c.brand]}
             progressViewOffset={insets.top + TOP_BAR_HEIGHT}
             onRefresh={async () => {
@@ -224,6 +226,7 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
         </Animated.View>
       </Animated.ScrollView>
 
+      <PullRings scrollY={scrollY} refreshing={refreshing} top={insets.top + TOP_BAR_HEIGHT + space[2]} />
       <TopBar scrollY={scrollY} hide={barHide} state={state} onAlerts={() => setAlertsOpen(true)} onProfile={openProfile} />
       </Animated.View>
 
