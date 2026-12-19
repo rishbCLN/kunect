@@ -3,7 +3,8 @@
 import { LinearGradient } from "expo-linear-gradient";
 import type { ReactNode } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
-import Animated, { FadeInRight } from "react-native-reanimated";
+import Animated from "react-native-reanimated";
+import { enter } from "../../lib/motion";
 import { Hero } from "../../components/motion/Hero";
 import { Avatar } from "../../components/ui/Avatar";
 import { Chip, PairPill, Panel } from "../../components/ui/Pieces";
@@ -31,7 +32,7 @@ function Item({ i, top, line1, line2, tone, onPress, label }: { i: number; top: 
     </>
   );
   return (
-    <Animated.View entering={FadeInRight.delay(60 + i * 70).springify().damping(16)}>
+    <Animated.View entering={enter.right(i, 60)}>
       {onPress ? (
         <PressableScale accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.item}>
           {body}

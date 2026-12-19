@@ -2,7 +2,8 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
-import Animated, { FadeInDown } from "react-native-reanimated";
+import Animated from "react-native-reanimated";
+import { enter } from "../lib/motion";
 import { Button } from "../components/ui/Button";
 import { Sheet } from "../components/ui/Sheet";
 import { Text } from "../components/ui/Text";
@@ -61,7 +62,7 @@ export function AlertsSheet({
             return (
               <Animated.View
                 key={a.id}
-                entering={FadeInDown.delay(Math.min(i, 8) * 35).duration(260)}
+                entering={enter.up(i, 80)}
                 style={[styles.item, { backgroundColor: unread ? c.surface3 : c.glass, borderColor: unread ? c.borderStrong : c.border }]}
                 accessible
                 accessibilityLabel={`${unread ? "New. " : ""}${a.message} ${timeAgo(a.createdAt, now)}`}

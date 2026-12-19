@@ -1,7 +1,8 @@
 // A pending request, seen by the person who sent it or by the person who got it.
 import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
-import Animated, { Easing, FadeInDown, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
+import { enter } from "../../lib/motion";
 import { Hero } from "../../components/motion/Hero";
 import { Avatar } from "../../components/ui/Avatar";
 import { Button } from "../../components/ui/Button";
@@ -50,7 +51,7 @@ export function RequestStage({
   const partner = firstName(p.name);
   const outgoing = connection.requestedByMe;
   const busy = pending !== null;
-  const rise = (i: number) => FadeInDown.delay(i * 90).springify().damping(16);
+  const rise = (i: number) => enter.up(i * 1.5);
   const pv = VIBE[vibeOf(p)];
   const mv = VIBE[vibeOf(me)];
 

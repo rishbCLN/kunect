@@ -11,15 +11,16 @@ import * as Haptics from "expo-haptics";
 import {
   Easing,
   FadeIn,
-  FadeInDown,
-  FadeInRight,
-  FadeInUp,
   FadeOut,
-  FadeOutUp,
   Keyframe,
   LinearTransition,
   ReduceMotion,
-  ZoomIn,
+  withDelay,
+  withSpring,
+  withTiming,
+  type EntryAnimationsValues,
+  type EntryExitAnimationFunction,
+  type ExitAnimationsValues,
   type WithSpringConfig,
 } from "react-native-reanimated";
 
@@ -111,25 +112,96 @@ export const softSpring = springs.gentle;
 export const stagger = (i: number, step = 55, start = 0) => start + Math.min(i, 7) * step;
 
 /**
- * Entrance and exit presets. Each one uses the shared springs and turns into a plain fade (or
- * nothing) when Reduce Motion is on.
+ * Entrance and exit presets: spring-driven, in 3D. Things don't slide in flat; they rise
+ * toward you out of a slight tilt (like a card being lifted to face you), swing in on a hinge,
+ * or pop with a turn, and the spring decides when they settle, so a staggered group lands as a
+ * cascade rather than a row of identical fades. Opacity alone is on a short curve.
+ * Reduce Motion: the movement is skipped (springs jump) and only a short fade remains.
  */
+type Pose = { x?: number; y?: number; rx?: number; ry?: number; rot?: number; s?: number };
+
+/** Entrance tilt budget in "degree-points": tilt = min(tilt, budget / size). */
+const TILT_BUDGET = 2400;
+
+function arrive(delay: number, from: Pose, spring: WithSpringConfig): EntryExitAnimationFunction {
+  const { x = 0, y = 0, rot = 0, s = 1 } = from;
+  return (values: EntryAnimationsValues) => {
+    "worklet";
+    // Big things tilt less, so every element's far edge travels about the same depth.
+    const rx = Math.sign(from.rx ?? 0) * Math.min(Math.abs(from.rx ?? 0), TILT_BUDGET / Math.max(1, values.targetHeight));
+    const ry = Math.sign(from.ry ?? 0) * Math.min(Math.abs(from.ry ?? 0), TILT_BUDGET / Math.max(1, values.targetWidth));
+    const go = <T extends number | string>(v: T) => withDelay(delay, withSpring(v, spring));
+    return {
+      initialValues: {
+        opacity: 0,
+        transform: [{ perspective: 800 }, { translateX: x }, { translateY: y }, { rotateX: `${rx}deg` }, { rotateY: `${ry}deg` }, { rotate: `${rot}deg` }, { scale: s }],
+      },
+      animations: {
+        opacity: withDelay(delay, withTiming(1, { duration: dur.base, easing: ease.decelerate })),
+        transform: [
+          { perspective: withTiming(800, { duration: 0 }) },
+          { translateX: go(0) },
+          { translateY: go(0) },
+          { rotateX: go("0deg") },
+          { rotateY: go("0deg") },
+          { rotate: go("0deg") },
+          { scale: go(1) },
+        ],
+      },
+    };
+  };
+}
+
+function depart(to: Pose, duration: number): EntryExitAnimationFunction {
+  const { x = 0, y = 0, rot = 0, s = 1 } = to;
+  return (values: ExitAnimationsValues) => {
+    "worklet";
+    const rx = Math.sign(to.rx ?? 0) * Math.min(Math.abs(to.rx ?? 0), TILT_BUDGET / Math.max(1, values.currentHeight));
+    const ry = Math.sign(to.ry ?? 0) * Math.min(Math.abs(to.ry ?? 0), TILT_BUDGET / Math.max(1, values.currentWidth));
+    const go = <T extends number | string>(v: T) => withTiming(v, { duration, easing: ease.accelerate, reduceMotion: ReduceMotion.System });
+    return {
+      initialValues: {
+        opacity: 1,
+        transform: [{ perspective: 800 }, { translateX: 0 }, { translateY: 0 }, { rotateX: "0deg" }, { rotateY: "0deg" }, { rotate: "0deg" }, { scale: 1 }],
+      },
+      animations: {
+        opacity: withTiming(0, { duration, easing: ease.accelerate }),
+        transform: [
+          { perspective: withTiming(800, { duration: 0 }) },
+          { translateX: go(x) },
+          { translateY: go(y) },
+          { rotateX: go(`${rx}deg`) },
+          { rotateY: go(`${ry}deg`) },
+          { rotate: go(`${rot}deg`) },
+          { scale: go(s) },
+        ],
+      },
+    };
+  };
+}
+
+const entrance = {
+  rise: { damping: 18, stiffness: 170, mass: 1, ...sys },
+  swing: { damping: 17, stiffness: 160, mass: 1, ...sys },
+  drop: { damping: 18, stiffness: 200, mass: 1, ...sys },
+} satisfies Record<string, WithSpringConfig>;
+
 export const enter = {
-  /** Rises into place: stages, cards, text blocks. */
-  up: (i = 0, start = 0) => FadeInDown.delay(stagger(i, 60, start)).springify().damping(18).stiffness(170).reduceMotion(ReduceMotion.System),
-  /** Slides in from the right: items of a side-scrolling row. */
-  right: (i = 0, start = 0) => FadeInRight.delay(stagger(i, 55, start)).springify().damping(17).stiffness(160).reduceMotion(ReduceMotion.System),
-  /** Comes down from above: banners, toasts. */
-  down: (i = 0) => FadeInUp.delay(stagger(i)).springify().damping(18).stiffness(200).reduceMotion(ReduceMotion.System),
-  /** Pops in with a bounce: stickers, badges, tiles. */
-  pop: (i = 0, start = 0) => ZoomIn.delay(stagger(i, 70, start)).springify().damping(9).stiffness(230).reduceMotion(ReduceMotion.System),
-  /** Just fades in. */
+  /** Rises toward you out of a slight backward tilt: stages, cards, text blocks, list rows. */
+  up: (i = 0, start = 0) => arrive(stagger(i, 60, start), { y: 22, rx: 16, s: 0.97 }, entrance.rise),
+  /** Swings in from the right on a hinge: items of a side-scrolling row. */
+  right: (i = 0, start = 0) => arrive(stagger(i, 55, start), { x: 46, ry: -24, s: 0.94 }, entrance.swing),
+  /** Drops down from above, tipping forward into place: banners, notices. */
+  down: (i = 0) => arrive(stagger(i), { y: -18, rx: -14 }, entrance.drop),
+  /** Pops in with a turn and a bounce: stickers, badges, tiles. */
+  pop: (i = 0, start = 0) => arrive(stagger(i, 70, start), { s: 0.4, rot: -14 }, springs.bouncy),
+  /** Just fades in (for placeholders that shouldn't draw attention). */
   fade: (delay = 0) => FadeIn.delay(delay).duration(dur.base).reduceMotion(ReduceMotion.System),
 };
 
 export const exit = {
-  /** Lifts away and fades: the stage you're leaving. */
-  up: () => FadeOutUp.duration(dur.fast).reduceMotion(ReduceMotion.System),
+  /** Lifts away, tipping back, and fades: the stage you're leaving. */
+  up: () => depart({ y: -12, rx: -10, s: 0.97 }, dur.fast),
   fade: () => FadeOut.duration(dur.fast).reduceMotion(ReduceMotion.System),
 };
 
