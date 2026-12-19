@@ -132,6 +132,7 @@ Motion explains change and makes things feel physical. Built with Reanimated.
 - **Toasts:** born as a dot that drops from the top and opens sideways into its pill before the text fades up; the haptic matches the tone. Older toasts tuck behind the newest as a deck (9 points lower and 5.5% smaller each); tap to fan them out, which holds every timer. Touching a toast holds its timer. Throws up or sideways count speed as well as distance and leave at the thrown speed, with a detent haptic at the line. Timing out is arrival in reverse.
 - **Code input:** one focus ring for the row glides between boxes, its leading edge moving first so it stretches in transit. Characters drop in and land with a small overshoot while the box gives under them; Backspace lets them fall out. A paste cascades in left to right. When complete, the ring opens to wrap the whole code and turns lime, then a wave runs along the row.
 - **Code tiles:** dealt from a small messy stack in the middle of the row, one after another, each turning from its stacked angle to its resting tilt and landing with a bounce. A new code deals again.
+- **Fields:** on focus the edge warms to hot pink, the panel lightens and a glow blooms, while the label and icon cross over to pink, all on one clamped spring. An error shudders the field once, turns the edge red and unfolds the message from under the field while the fields below make room. Show password makes the eye blink: it shuts, swaps, and opens.
 - **Errors:** a short shake on the form or code input, with an error haptic.
 
 ## 6. Intro sequence
