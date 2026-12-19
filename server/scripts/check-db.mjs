@@ -1,0 +1,99 @@
+// Checks that the database itself enforces Kunect's consent rules, even if the app had a bug.
+//   npm run db:check
+// Runs against a throwaway database in a temporary folder, never your real data.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { openDatabase } from "../db/database.mjs";
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kunect-check-"));
+const db = openDatabase(path.join(dir, "check.db"));
+let passed = 0;
+let failed = 0;
+
+function check(name, fn, { rejects }) {
+  let error = null;
+  try {
+    db.transaction(fn)();
+  } catch (err) {
+    error = err;
+  }
+  const ok = rejects ? error !== null : error === null;
+  if (ok) passed++;
+  else failed++;
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && error ? `  (${error.message})` : ""}`);
+}
+
+const t = Date.now();
+const user = (id, name, code) =>
+  db.prepare("INSERT INTO users (id, name, email, password_hash, invite_code, created_at) VALUES (?, ?, ?, 'x', ?, ?)").run(id, name, `${id}@example.com`, code, t);
+user("a", "Asha", "AAAAAA");
+user("b", "Rohan", "BBBBBB");
+user("c", "Chris", "CCCCCC");
+
+const connect = (id, from, to) =>
+  db.prepare("INSERT INTO connections (id, requester_id, addressee_id, created_at) VALUES (?, ?, ?, ?)").run(id, from, to, t);
+const activate = (id) => db.prepare("UPDATE connections SET status = 'active', activated_at = ?, sharing_since = ? WHERE id = ?").run(t, t, id);
+const share = (conn, who, at = Date.now()) =>
+  db.prepare("INSERT INTO locations (connection_id, user_id, lat, lng, accuracy_m, recorded_at) VALUES (?, ?, 12.9, 77.6, 10, ?)").run(conn, who, at);
+
+check("emails are unique, ignoring case", () => db.prepare("INSERT INTO users VALUES ('d', 'D', 'A@EXAMPLE.COM', 'x', 'DDDDDD', 1)").run(), { rejects: true });
+check("invite codes are unique", () => user("e", "E", "AAAAAA"), { rejects: true });
+check("nobody connects to themselves", () => connect("self", "a", "a"), { rejects: true });
+
+check("a request between two free people is fine", () => connect("ab", "a", "b"), { rejects: false });
+check("a person can't be in a second open connection", () => connect("cb", "c", "b"), { rejects: true });
+check("no locations while a request is pending", () => share("ab", "a"), { rejects: true });
+
+check("accepting makes it active", () => activate("ab"), { rejects: false });
+check("both can share while active", () => { share("ab", "a"); share("ab", "b"); }, { rejects: false });
+check("someone outside the connection can't share into it", () => share("ab", "c"), { rejects: true });
+check("only 5, 10, 15, 30 or 60 minute intervals", () => db.prepare("UPDATE connections SET interval_minutes = 7 WHERE id = 'ab'").run(), { rejects: true });
+
+check("only a partner can pause", () => db.prepare("UPDATE connections SET paused_by = 'c', paused_at = ? WHERE id = 'ab'").run(t), { rejects: true });
+check("a partner can pause", () => db.prepare("UPDATE connections SET paused_by = 'a', paused_at = ? WHERE id = 'ab'").run(t), { rejects: false });
+check("no locations while paused", () => share("ab", "b"), { rejects: true });
+db.prepare("UPDATE connections SET paused_by = NULL, paused_at = NULL WHERE id = 'ab'").run();
+
+check("one interval suggestion at a time", () => {
+  db.prepare("INSERT INTO interval_proposals VALUES ('ab', 'a', 30, ?)").run(t);
+  db.prepare("INSERT INTO interval_proposals VALUES ('ab', 'b', 60, ?)").run(t);
+}, { rejects: true });
+check("a suggestion must change the interval", () => db.prepare("INSERT INTO interval_proposals VALUES ('ab', 'a', 15, ?)").run(t), { rejects: true });
+
+db.transaction(() => { for (let i = 0; i < 30; i++) share("ab", "a", t + i); })();
+const kept = db.prepare("SELECT count(*) FROM locations WHERE connection_id = 'ab' AND user_id = 'a'").pluck().get();
+check(`only the newest 20 points are kept (found ${kept})`, () => { if (kept !== 20) throw new Error(String(kept)); }, { rejects: false });
+const counted = db.prepare("SELECT share_count FROM connection_members WHERE connection_id = 'ab' AND user_id = 'a'").pluck().get();
+check(`every accepted share is counted, even after old points are deleted (counted ${counted})`, () => { if (counted < 30) throw new Error(String(counted)); }, { rejects: false });
+check("a profile vibe must be one of the set", () => db.prepare("UPDATE users SET vibe = 'plaid' WHERE id = 'b'").run(), { rejects: true });
+check("a status line is at most 40 characters", () => db.prepare("UPDATE users SET mood = ? WHERE id = 'b'").run("x".repeat(41)), { rejects: true });
+
+db.prepare("INSERT INTO interval_proposals VALUES ('ab', 'a', 30, ?)").run(t);
+check("ending a connection", () => db.prepare("UPDATE connections SET status = 'ended', ended_at = ?, ended_by = 'a', end_reason = 'disconnected' WHERE id = 'ab'").run(t), { rejects: false });
+const left = db.prepare("SELECT (SELECT count(*) FROM locations WHERE connection_id = 'ab') + (SELECT count(*) FROM interval_proposals WHERE connection_id = 'ab')").pluck().get();
+check(`ending deletes every shared location and suggestion (left ${left})`, () => { if (left !== 0) throw new Error(String(left)); }, { rejects: false });
+check("an ended connection can't come back", () => activate("ab"), { rejects: true });
+check("after it ends, both are free to connect again", () => connect("bc", "b", "c"), { rejects: false });
+
+for (let i = 0; i < 60; i++) db.prepare("INSERT INTO notifications (id, user_id, type, message, created_at) VALUES (?, 'a', 'paused', 'm', ?)").run(`n${i}`, t + i);
+const alerts = db.prepare("SELECT count(*) FROM notifications WHERE user_id = 'a'").pluck().get();
+check(`only the newest 50 alerts are kept (found ${alerts})`, () => { if (alerts !== 50) throw new Error(String(alerts)); }, { rejects: false });
+
+db.prepare("INSERT INTO sessions VALUES ('h', 'a', ?, ?, ?)").run(t, t, t + 1000);
+check("deleting an account removes everything that is theirs", () => {
+  db.prepare("DELETE FROM users WHERE id = 'a'").run();
+  const rest = db
+    .prepare(
+      `SELECT (SELECT count(*) FROM sessions WHERE user_id = 'a') + (SELECT count(*) FROM notifications WHERE user_id = 'a')
+            + (SELECT count(*) FROM connection_members WHERE user_id = 'a') + (SELECT count(*) FROM connections WHERE 'a' IN (requester_id, addressee_id))`,
+    )
+    .pluck()
+    .get();
+  if (rest !== 0) throw new Error(`${rest} rows left`);
+}, { rejects: false });
+
+db.close();
+fs.rmSync(dir, { recursive: true, force: true });
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

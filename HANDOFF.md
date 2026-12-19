@@ -1,0 +1,40 @@
+# Kunect: handoff notes (Dec 19)
+
+The source as it stands: an Expo SDK 58 phone app (`app/`) and an API server with a SQLite database (`server/`). See README.md for how to run them, DESIGN.md for the look, and `server/DATABASE.md` for the database.
+
+## Done and checked
+
+- Database design and migrations (`0001` schema, `0002` profiles and check-in counts). `npm run check:api` has 84 checks and `npm run db:check` has 25, all passing as of the last full run.
+- Dark redesign of every screen: home, profile, sign-in, connect, requests, alerts and the interval picker.
+- Motion system in `app/src/lib/motion.ts`: durations, easing curves, spring presets, entrance and exit presets, haptics and screen keyframes. All of it respects the phone's Reduce Motion setting.
+- **Motion area 1, screen transitions** (checked in a phone-size preview):
+  - `components/motion/Hero.tsx` handles shared-element flights: the top bar avatar flies into the profile avatar and back, and the request avatars fly into "Your person".
+  - Signing in or out swaps screens with keyframes.
+  - The intro reveals the screen beneath it.
+  - The profile pushes home back with a depth effect, and the bottom of the profile loads after the avatar lands.
+- **Motion area 2, movement within screens** (checked):
+  - Scrolling: the top bar frosts over and the wordmark shrinks, the "For you two" cards move like a deck, and the profile backdrop drifts at half speed while its header picks up your name.
+  - Live to paused: the card's light crossfades and the sticker flips.
+  - Map pins drop in with a ripple.
+  - Numbers: countdown digits roll (`Ticker`) and totals count up (`CountUp`) in `components/motion/Numbers.tsx`.
+
+## Built but not checked (motion area 3, interactive elements)
+
+These compile (`tsc` passes), but only some have been seen running:
+
+- `Sheet.tsx`: drag to dismiss, with rubber-banding and flick to close. Not yet recorded.
+- `Toast.tsx`: swipe to dismiss and a bar showing time left. Recorded once and looked right.
+- `CodeInput.tsx`: blinking caret, a bump as each character lands, and a wave when the code is complete. Recorded and looked right.
+- `IntervalSheet.tsx`: a sliding selection block and a pulse on the suggested time. Recorded; there was a one-frame overlap from the banner's exit animation in the web preview.
+- `Button.tsx`: a sheen on press and a crossfade to the spinner while loading.
+- `IconButton.tsx`: the bell rings when the badge count goes up.
+- `ProfileScreen.tsx`: colour and emoji choices pop when picked.
+
+## Left to do
+
+1. Check the sheet drag on a phone or in the preview (the sheet's title renders as an `h1` on web).
+2. Try area 3 on a real phone in Expo Go, especially the gestures inside sheets on Android.
+3. Add a motion section to DESIGN.md describing `lib/motion.ts`, the hero transitions and the interaction patterns above.
+4. Run the clean-install checks again: `server` (`npm ci`, `tsc`, `build`, `check:api`, `db:check`) and `app` (`npm ci`, `tsc`, `expo export` for Android and iOS).
+
+Nothing here has been run on a real phone yet; everything was checked in a browser preview at phone size.

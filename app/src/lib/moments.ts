@@ -1,0 +1,17 @@
+// How each kind of alert looks: an emoji, a short label and two gradient colors.
+// Used by the alerts list and the "moments" strip on the profile.
+import type { NotificationType } from "./types";
+
+export const MOMENT: Record<NotificationType, { emoji: string; label: string; from: string; to: string }> = {
+  request_received: { emoji: "💌", label: "request", from: "#FF3D8B", to: "#B65CFF" },
+  request_accepted: { emoji: "🫶", label: "connected", from: "#C8FF4D", to: "#2BD67B" },
+  request_declined: { emoji: "🙅", label: "declined", from: "#3A3446", to: "#211D29" },
+  request_cancelled: { emoji: "↩️", label: "cancelled", from: "#3A3446", to: "#211D29" },
+  disconnected: { emoji: "💔", label: "disconnected", from: "#FF6166", to: "#7A1F3D" },
+  paused: { emoji: "⏸️", label: "paused", from: "#FFC15E", to: "#FF7A45" },
+  resumed: { emoji: "▶️", label: "back on", from: "#2EE6D6", to: "#5B6CFF" },
+  interval_proposed: { emoji: "⏱️", label: "new timing?", from: "#9B6BFF", to: "#5B6CFF" },
+  interval_accepted: { emoji: "✅", label: "new timing", from: "#2BD67B", to: "#2EE6D6" },
+  interval_declined: { emoji: "🕰️", label: "timing kept", from: "#3A3446", to: "#211D29" },
+  quiet: { emoji: "📡", label: "gone quiet", from: "#FFC15E", to: "#3A3446" },
+};

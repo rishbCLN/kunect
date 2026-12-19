@@ -1,0 +1,74 @@
+// The shapes the Kunect API returns. Mirrors server/src/lib/types.ts:
+// change both together.
+
+export const ALLOWED_INTERVALS = [5, 10, 15, 30, 60] as const;
+
+export type NotificationType =
+  | "request_received"
+  | "request_accepted"
+  | "request_declined"
+  | "request_cancelled"
+  | "disconnected"
+  | "paused"
+  | "resumed"
+  | "interval_proposed"
+  | "interval_accepted"
+  | "interval_declined"
+  | "quiet";
+
+export const VIBES = ["sunset", "lagoon", "grape", "lime", "candy", "ember"] as const;
+export type Vibe = (typeof VIBES)[number];
+
+/** What your partner sees about you: name and the optional bits you chose. */
+export interface Persona {
+  id: string;
+  name: string;
+  emoji: string | null;
+  vibe: Vibe | null;
+  mood: string | null;
+}
+
+export interface PublicUser extends Persona {
+  email: string;
+  inviteCode: string;
+  joinedAt: string;
+}
+
+export interface SharedLocation {
+  lat: number;
+  lng: number;
+  accuracy: number | null;
+  createdAt: string;
+}
+
+export interface ConnectionView {
+  id: string;
+  status: "pending" | "active";
+  requestedByMe: boolean;
+  partner: Persona;
+  intervalMinutes: number;
+  /** How many locations each of you shared in this connection. */
+  shares: { mine: number; partner: number };
+  activatedAt: string | null;
+  paused: null | { byMe: boolean; byName: string; at: string };
+  intervalProposal: null | { minutes: number; byMe: boolean; at: string };
+}
+
+export interface AlertItem {
+  id: string;
+  type: NotificationType;
+  message: string;
+  createdAt: string;
+  read: boolean;
+}
+
+export interface StateResponse {
+  serverTime: string;
+  me: PublicUser;
+  connection: ConnectionView | null;
+  myLatest: SharedLocation | null;
+  partnerLatest: SharedLocation | null;
+  nextShareAt: string | null;
+  notifications: AlertItem[];
+  unreadCount: number;
+}

@@ -1,0 +1,134 @@
+// The signed-in app's single source of truth: polls the server while the app is open,
+// runs actions, and turns new alerts into toasts.
+import * as Haptics from "expo-haptics";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useToast } from "../components/ui/Toast";
+import { api, ApiError } from "../lib/api";
+import type { StateResponse, Vibe } from "../lib/types";
+import { useAppActive } from "./useAppActive";
+
+const POLL_MS = 10_000;
+
+export interface KunectActions {
+  request: (code: string) => Promise<boolean>;
+  respond: (accept: boolean) => Promise<boolean>;
+  cancel: () => Promise<boolean>;
+  disconnect: () => Promise<boolean>;
+  setPaused: (paused: boolean) => Promise<boolean>;
+  proposeInterval: (minutes: number) => Promise<boolean>;
+  answerInterval: (accept: boolean) => Promise<boolean>;
+  markAllRead: () => Promise<void>;
+  deleteAccount: () => Promise<boolean>;
+  updateProfile: (changes: ProfileChanges) => Promise<boolean>;
+}
+
+export interface ProfileChanges {
+  name?: string;
+  emoji?: string | null;
+  vibe?: Vibe | null;
+  mood?: string | null;
+}
+
+export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
+  const toast = useToast();
+  const appActive = useAppActive();
+  const [state, setState] = useState<StateResponse | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
+  const [offline, setOffline] = useState<string | null>(null);
+  const clockOffset = useRef(0); // server time minus phone time
+  const requestSeq = useRef(0);
+  const appliedSeq = useRef(0);
+  const seen = useRef<Set<string> | null>(null);
+
+  const refresh = useCallback(async () => {
+    const seq = ++requestSeq.current;
+    try {
+      const s = await api<StateResponse>("/api/state");
+      // Polls and actions overlap: an older answer never replaces a newer one.
+      if (seq < appliedSeq.current) return;
+      appliedSeq.current = seq;
+      clockOffset.current = new Date(s.serverTime).getTime() - Date.now();
+      setOffline(null);
+      setState(s);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) onSignedOut();
+      else if (err instanceof ApiError && err.status === 0) setOffline(err.message);
+    }
+  }, [onSignedOut]);
+
+  // Poll only while the app is on screen; refresh as soon as it comes back.
+  useEffect(() => {
+    if (!appActive) return;
+    refresh();
+    const id = setInterval(refresh, POLL_MS);
+    return () => clearInterval(id);
+  }, [appActive, refresh]);
+
+  // New alerts become toasts. The first load only records what exists.
+  useEffect(() => {
+    if (!state) return;
+    if (!seen.current) {
+      seen.current = new Set(state.notifications.map((n) => n.id));
+      return;
+    }
+    const fresh = state.notifications.filter((n) => !seen.current!.has(n.id) && !n.read).reverse();
+    for (const n of state.notifications) seen.current.add(n.id);
+    for (const n of fresh) toast(n.message, n.type === "disconnected" || n.type === "quiet" ? "error" : "info");
+    if (fresh.length) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+  }, [state, toast]);
+
+  /** Runs one action; resolves true only when it succeeded. */
+  const run = useCallback(
+    async (key: string, path: string, body: unknown = {}, success?: string, method?: string): Promise<boolean> => {
+      setPending(key);
+      try {
+        await api(path, body, method);
+        await refresh();
+        if (success) toast(success, "success");
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        return true;
+      } catch (err) {
+        toast((err as Error).message, "error");
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+        await refresh(); // the screen may be out of date, which is often why an action fails
+        return false;
+      } finally {
+        setPending(null);
+      }
+    },
+    [refresh, toast],
+  );
+
+  const actions: KunectActions = {
+    request: (code) => run("request", "/api/connection/request", { code }, "Request sent"),
+    respond: (accept) => run(accept ? "accept" : "decline", "/api/connection/respond", { accept }),
+    cancel: () => run("cancel", "/api/connection/cancel", {}, "Request cancelled"),
+    disconnect: () => run("disconnect", "/api/connection/disconnect"),
+    setPaused: (paused) =>
+      run(paused ? "pause" : "resume", "/api/connection/pause", { paused }, paused ? "Sharing paused for both of you" : "Sharing is back on"),
+    proposeInterval: (minutes) => run("interval", "/api/connection/interval", { action: "propose", minutes }, "Suggestion sent"),
+    answerInterval: (accept) => run("interval", "/api/connection/interval", { action: accept ? "accept" : "decline" }),
+    // Runs in the background: it must not block other buttons or show an error.
+    markAllRead: async () => {
+      try {
+        await api("/api/notifications/read", {});
+        await refresh();
+      } catch {
+        // Marking alerts read can wait for the next try.
+      }
+    },
+    updateProfile: (changes) => run("profile", "/api/profile", changes),
+    deleteAccount: async () => {
+      try {
+        await api("/api/account", undefined, "DELETE");
+        onSignedOut();
+        return true;
+      } catch (err) {
+        toast((err as Error).message, "error");
+        return false;
+      }
+    },
+  };
+
+  return { state, refresh, actions, pending, offline, clockOffset };
+}

@@ -1,0 +1,150 @@
+// Kunect's motion system: every duration, curve, spring and entrance in the app comes from here,
+// so things move with one personality. DESIGN.md (section 5) explains when to use which.
+//
+// Rules
+// - Movement runs on the UI thread (Reanimated worklets), never in JS timers.
+// - Springs for anything the finger touches or that "arrives"; timing curves for fades and
+//   for things that must end at an exact moment (countdowns, the intro).
+// - Everything respects the phone's Reduce Motion setting: springs and entrances become short
+//   fades or jumps (ReduceMotion.System), and looping decoration stops (useReducedMotion).
+import * as Haptics from "expo-haptics";
+import {
+  Easing,
+  FadeIn,
+  FadeInDown,
+  FadeInRight,
+  FadeInUp,
+  FadeOut,
+  FadeOutUp,
+  Keyframe,
+  LinearTransition,
+  ReduceMotion,
+  ZoomIn,
+  type WithSpringConfig,
+} from "react-native-reanimated";
+
+/** Durations in ms. */
+export const dur = { instant: 90, fast: 140, base: 220, slow: 340, slower: 520 } as const;
+
+export const ease = {
+  /** Most UI movement: quick start, gentle settle. */
+  standard: Easing.bezier(0.2, 0, 0, 1),
+  /** Things entering: arrive fast, land softly. */
+  decelerate: Easing.bezier(0, 0, 0, 1),
+  /** Things leaving: ease away and get out of the way. */
+  accelerate: Easing.bezier(0.3, 0, 1, 1),
+  /** A little overshoot, for things that "arrive". */
+  emphasized: Easing.bezier(0.3, 0, 0, 1.2),
+  /** Slow start, decisive arrival: things pulled together. */
+  pull: Easing.bezier(0.7, 0, 0.2, 1),
+};
+
+const sys = { reduceMotion: ReduceMotion.System } as const;
+
+/** Spring presets. Higher stiffness = faster; lower damping = more bounce. */
+export const springs = {
+  /** Finger down: immediate, no wobble. */
+  press: { damping: 26, stiffness: 520, mass: 0.6, ...sys },
+  /** Finger up: springs back with a small, satisfying bounce. */
+  release: { damping: 12, stiffness: 340, mass: 0.7, ...sys },
+  /** Selection indicators, toggles, tabs. */
+  snappy: { damping: 20, stiffness: 300, mass: 0.8, ...sys },
+  /** Sheets, panels, the profile. Calm and weighty. */
+  gentle: { damping: 24, stiffness: 190, mass: 1, ...sys },
+  /** Stickers, badges, things that pop in. */
+  bouncy: { damping: 9, stiffness: 230, mass: 0.8, ...sys },
+  /** Shared elements flying between screens. */
+  hero: { damping: 22, stiffness: 170, mass: 1, ...sys },
+} satisfies Record<string, WithSpringConfig>;
+
+/** Kept for older call sites: the press/release pair. */
+export const spring = springs.press;
+export const softSpring = springs.gentle;
+
+/** Delay for the i-th item of a list that enters one after another. Capped so long lists don't drag. */
+export const stagger = (i: number, step = 55, start = 0) => start + Math.min(i, 7) * step;
+
+/**
+ * Entrance and exit presets. Each one uses the shared springs and turns into a plain fade (or
+ * nothing) when Reduce Motion is on.
+ */
+export const enter = {
+  /** Rises into place: stages, cards, text blocks. */
+  up: (i = 0, start = 0) => FadeInDown.delay(stagger(i, 60, start)).springify().damping(18).stiffness(170).reduceMotion(ReduceMotion.System),
+  /** Slides in from the right: items of a side-scrolling row. */
+  right: (i = 0, start = 0) => FadeInRight.delay(stagger(i, 55, start)).springify().damping(17).stiffness(160).reduceMotion(ReduceMotion.System),
+  /** Comes down from above: banners, toasts. */
+  down: (i = 0) => FadeInUp.delay(stagger(i)).springify().damping(18).stiffness(200).reduceMotion(ReduceMotion.System),
+  /** Pops in with a bounce: stickers, badges, tiles. */
+  pop: (i = 0, start = 0) => ZoomIn.delay(stagger(i, 70, start)).springify().damping(9).stiffness(230).reduceMotion(ReduceMotion.System),
+  /** Just fades in. */
+  fade: (delay = 0) => FadeIn.delay(delay).duration(dur.base).reduceMotion(ReduceMotion.System),
+};
+
+export const exit = {
+  /** Lifts away and fades: the stage you're leaving. */
+  up: () => FadeOutUp.duration(dur.fast).reduceMotion(ReduceMotion.System),
+  fade: () => FadeOut.duration(dur.fast).reduceMotion(ReduceMotion.System),
+};
+
+/** Smooth re-layout when something above grows or shrinks. */
+export const layout = () => LinearTransition.springify().damping(22).stiffness(220).reduceMotion(ReduceMotion.System);
+
+/**
+ * Haptics, matched to what happened. Every call is fire-and-forget: a phone without a
+ * vibration motor (or the web preview) simply does nothing.
+ */
+export const haptic = {
+  /** A light tick: selection changed, a chip toggled. */
+  select: () => Haptics.selectionAsync().catch(() => {}),
+  /** Any ordinary tap on a button. */
+  tap: () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}),
+  /** The loud buttons: send, accept, pause. */
+  firm: () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}),
+  /** A sheet snapping open or shut, a card landing. */
+  thud: () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid).catch(() => {}),
+  success: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}),
+  warning: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {}),
+  error: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {}),
+};
+
+/** A whole screen arriving: fades in while settling from slightly larger. */
+export const screenIn = new Keyframe({
+  0: { opacity: 0, transform: [{ scale: 1.05 }] },
+  100: { opacity: 1, transform: [{ scale: 1 }], easing: ease.decelerate },
+})
+  .duration(dur.slower)
+  .reduceMotion(ReduceMotion.System);
+
+/** A whole screen leaving: sinks back and fades. */
+export const screenOut = new Keyframe({
+  0: { opacity: 1, transform: [{ scale: 1 }] },
+  100: { opacity: 0, transform: [{ scale: 0.94 }], easing: ease.accelerate },
+})
+  .duration(dur.slow)
+  .reduceMotion(ReduceMotion.System);
+
+/** The profile arriving over home: a quick fade, so the flying avatar carries the motion. */
+export const profileIn = new Keyframe({
+  0: { opacity: 0 },
+  100: { opacity: 1, easing: ease.decelerate },
+})
+  .duration(dur.base)
+  .reduceMotion(ReduceMotion.System);
+
+/** A big backdrop settling into place: slightly zoomed in, it eases back as it fades up. */
+export const backdropIn = new Keyframe({
+  0: { opacity: 0, transform: [{ scale: 1.18 }] },
+  100: { opacity: 1, transform: [{ scale: 1 }], easing: ease.decelerate },
+})
+  .duration(dur.slower + 200)
+  .reduceMotion(ReduceMotion.System);
+
+/** A sticker flipping over to show its other side (state changes like live and paused). */
+export const flipIn = new Keyframe({
+  0: { opacity: 0, transform: [{ perspective: 400 }, { rotateY: "-90deg" }, { scale: 0.8 }] },
+  60: { opacity: 1, transform: [{ perspective: 400 }, { rotateY: "12deg" }, { scale: 1.05 }], easing: ease.decelerate },
+  100: { opacity: 1, transform: [{ perspective: 400 }, { rotateY: "0deg" }, { scale: 1 }], easing: ease.standard },
+})
+  .duration(dur.slower)
+  .reduceMotion(ReduceMotion.System);

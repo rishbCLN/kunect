@@ -1,0 +1,155 @@
+# Kunect design (phone app)
+
+This is the design brief for the Kunect phone app: the look, the screens, the design system and the motion language. The code in `app/` follows it closely, so it is also a map of the UI code. The tokens live in `app/src/lib/theme.ts`, `app/src/lib/motion.ts` and `app/src/lib/moments.ts`.
+
+## 1. The look in one paragraph
+
+Dark, warm and a bit loud, like the apps people actually keep on their home screen. A near-black background with a violet tint, soft colored light ("auras") bleeding in at the edges, and fine film grain over every colored surface so nothing looks flat. Big lowercase poster type set tight, with one or two words in an italic serif for feeling ("*live*", "*by choice*"). Every person has a color **vibe** and an **emoji**, so the two of you are always recognisable as *you*, not as grey circles. Emoji stickers with thick white edges sit at an angle on cards, like stickers on a laptop. Everything you tap is a pill or a round button, and everything squashes and springs back under your finger.
+
+## 2. Design goals
+
+1. **Consent is always visible.** Whether sharing is on, who paused it, and the next check-in are on the home screen at all times. Pause and Disconnect sit together on the hero card, never more than one tap away.
+2. **Feel personal, not like a dashboard.** People are shown as their own avatar, color and status line, in the language of a friends app, not of a tracking tool.
+3. **One obvious next step per screen.** Each stage of the connection has one loud action (gradient or lime). Destructive actions are never loud and always ask first.
+4. **One-handed.** One scrolling column; side-scrolling rows only for extras, never for the only way to do something important. Touch targets are at least 44 × 44 points.
+
+## 3. Screens
+
+| Screen | What's on it | Loud action |
+| --- | --- | --- |
+| Intro | Abstract shapes resolve into the two rings, then "kunect" and "*close, by choice*" | Skip intro |
+| Sign up / sign in | Aura background, poster headline "stay close, *by choice*" with stickers, form on a panel, Server row | Let's go / Sign in |
+| A. Connect | "find your *person*", your code as tilted candy tiles with Copy and Share, a 6-box code input, three tilted promise cards | Send request |
+| B. Request sent | Both avatars on an aura card with a heart bouncing between them, "waiting on Rohan *to say yes*" | Cancel request (glass) |
+| C. Request received | Same card with their status line, "Asha wants to *kunect*", what saying yes shares, promise cards | Yes, connect us (lime) |
+| D. Home | Top bar, "Your person" panel, partner's suggestion (if any), the Now card, the map, "For you two" cards | Pause for both / Resume |
+| Profile | Wavy backdrop in your vibe, swirl avatar and sticker, name, status, tags, three counts, milestone bar, moments, "make it yours", invite code, account | Save |
+| Alerts (sheet) | Each alert with a tilted gradient emoji tile and a small label | – |
+| How often (sheet) | Five big tiles (5, 10, 15, 30, 60 min); the current one is filled with the gradient | Accept a suggestion |
+
+### Home, top to bottom
+
+- **Top bar:** the `kunect.` wordmark; a round glass bell with an unread badge; your avatar, which opens your profile. It frosts over the content as you scroll.
+- **"Your person" panel** (after the reference's friends row): a side-scrolling row of bubbles with two lines of text under each:
+  - the two of you as one **pair pill** (overlapping avatars on a pill filled with both your colors), "are sharing" in lime or "are paused" in amber;
+  - your partner with a breathing ring and their status line;
+  - the next check-in as a draining lime ring;
+  - the interval as a gradient bubble (tap to suggest a change);
+  - the distance at the last share;
+  - your check-in count (opens your profile).
+  A "🔥 N days" chip sits in the header.
+- **Their suggestion**, when your partner proposes a new interval, as a banner with Accept and Keep.
+- **Now card:** your two colors as auras on dark, grain, a sticker, "you & Rohan are *live*" in a huge serif (or "sharing is *paused*" in amber), one plain sentence of what that means, then **Pause for both** and **Disconnect**. When paused, only the person who paused sees **Resume**; the other sees "Waiting for Asha".
+- **Location banner** when the phone isn't sharing, with Allow location or Open settings.
+- **Map:** dark map style, avatar pins with a pointer, the partner's last-shared chip and a recenter button on top, "📍 2.4 km apart" at the bottom. When paused it blurs over with "🙈 Hidden for both of you".
+- **For you two:** big gradient cards you swipe through: next check-in (mm:ss), how often (tap to change), the deal (the three promises), your story (check-ins, opens profile).
+
+### Profile, top to bottom
+
+Header with Back, `@name` and Share code; a 330-point backdrop in your vibe with white wavy lines, a dark corner glow and grain, fading into the background. Your avatar in a slowly turning **swirl ring** (a pinwheel of curved stripes in your two colors) with a sticker of your partner's emoji beside it. Name, status line in serif, tags (vibe, joined, "with Rohan"). Three counts: days together, check-ins, interval. **Milestone card:** next milestone (1 day, 1 week, 1 month, 100 days) with a gradient progress bar and four badge emojis (earned ones bright). **Moments:** the newest alerts as small gradient cards with an emoji. **Make it yours:** six vibe swatches, an emoji grid (or initials), name and status fields, Save. Then your invite code with Copy, and Server, Replay intro, Sign out, Delete account.
+
+## 4. Design system
+
+### Color
+
+One dark theme (the app always uses it, so the look is the same on every phone).
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `bg` | `#0A090E` | Screen |
+| `surface` / `surface2` / `surface3` | `#17151E` / `#201D29` / `#2B2735` | Panels, raised things |
+| `glass` / `glassStrong` | white at 6% / 11% | Inputs, glass buttons, chips |
+| `border` / `borderStrong` | white at 9% / 16% | Hairlines |
+| `text` / `text2` / `text3` | `#F8F5FC` / `#BDB5C9` / `#8D859B` | Text |
+| `brand` | `#FF3D8B` hot pink | Links, badges, focus |
+| `accent` | `#9B6BFF` electric violet | Info |
+| `lime` | `#C8FF4D` acid lime (text on it `#12140A`) | "Live", the single most important yes |
+| `warning` / `danger` | `#FFC15E` / `#FF6166` | Paused, waiting / disconnect, delete |
+
+**Brand gradient:** `#FF3D8B` → `#D63CF0` → `#7B5CFF`, for primary buttons, the logo, the selected interval and progress.
+
+**Vibes** (each person's two-stop gradient, with an ink color that reads on it):
+
+| Vibe | From | To |
+| --- | --- | --- |
+| sunset 🌅 | `#FF8A3D` | `#FF3D8B` |
+| lagoon 🌊 | `#2EE6D6` | `#5B6CFF` |
+| grape 🍇 | `#B65CFF` | `#FF4FD8` |
+| lime 🍋 | `#D8FF4D` | `#2BD67B` |
+| candy 🍬 | `#FF9BD2` | `#FFE27A` |
+| ember 🔥 | `#FFC15E` | `#FF4B4B` |
+
+Until someone picks one, their vibe is chosen from their name, so it never changes on its own.
+
+### Type
+
+| Role | Font |
+| --- | --- |
+| Everything | Bricolage Grotesque 400 to 800 |
+| Feeling words | Instrument Serif italic (`serif` on `Text`) |
+| Codes and countdowns | Geist Mono 600 |
+
+Scale (size / line height): xs 12/16, sm 14/19, md 16/22, lg 19/25, xl 24/29, 2xl 32/36, 3xl 44/46, 4xl 58/58. Display sizes are set tight (down to −2 tracking at 40 and up); small caps labels get +1.4. Headlines are lowercase on purpose.
+
+### Shape, space and surfaces
+
+- Spacing on a 4-point base. Radii: 10, 16, 22, 28, 36 and full. Big cards use 28 to 36; everything tappable is a pill or a circle.
+- **Panel:** `surface` with a hairline border. **GradientPanel:** a gradient with grain. **Aura:** layered radial glows (SVG). **Grain:** a tiled noise image at 45 to 90% opacity.
+- **Sticker:** an emoji on a white rounded square with a 3-point white edge and a shadow, tilted −14° to +14°.
+- **Chip:** small pill with an emoji or a dot. **StatusPill:** dot plus label; "live" and "waiting" pulse.
+
+### Components (`app/src/components/ui`)
+
+Text, GradientText, Button (primary, lime, glass, light, ghost, danger), IconButton (round, glass/dark/plain, with badge), PressableScale, Avatar (none, outline, live, paused and swirl rings), Pieces (Panel, GradientPanel, SectionTitle, Chip, Sticker, PairPill, StatusPill, Banner), Texture (Grain, Aura), Field, CodeInput, CodeTiles, ProgressRing, Sheet, Toast, Logo and Wordmark.
+
+### Accessibility
+
+- Every icon-only button and every bubble has an accessibility label that says what it is and what tapping does.
+- Text stays readable on its background: white or `text2` on dark, each vibe's ink on its gradient, near-black on lime.
+- Reduced motion (the phone's setting) stops the swirl, the breathing rings and the pulses, and shortens the intro to a fade.
+
+## 5. Motion
+
+Motion explains change and makes things feel physical. Built with Reanimated.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `dur.fast` / `base` / `slow` | 120 / 200 / 320 ms | Small changes, entries, sheets |
+| `ease.standard` | `bezier(0.2, 0, 0, 1)` | Most movement |
+| `ease.pull` | `bezier(0.7, 0, 0.2, 1)` | Things pulled together (intro) |
+| `spring` | damping 20, stiffness 260 | Presses |
+| `softSpring` | damping 18, stiffness 140 | Sheets |
+
+- **Press:** squash to 0.96 (0.88 for round buttons) and bounce back; sticker-like cards also tilt a little. Primary buttons give a medium haptic, others a light one.
+- **Entries:** stages rise in on a spring; bubbles and cards slide in from the right one after another; code tiles and stickers pop in with a bouncy zoom.
+- **Alive things:** the partner's ring breathes, live and waiting pills pulse, the swirl ring turns once every 16 seconds, a heart bounces between you while a request waits, the check-in ring drains in real time.
+- **Profile:** slides in from the right; the milestone bar fills on a spring.
+- **Sheets:** float up on a soft spring with blur behind; toasts drop in as pills.
+- **Errors:** a short shake on the form or code input, with an error haptic.
+
+## 6. Intro sequence
+
+The first time Kunect opens, a short intro plays before the sign-in screen (about 4 seconds), on the dark background.
+
+1. **Composition (about 1.3 s):** a hairline draws across the screen and abstract shapes spring in and float: a gradient half disc, a hot pink circle, a dashed violet ring, a hatched circle, a triangle outline, a bar, a wedge, a dot and a cross.
+2. **Resolve (about 0.85 s):** everything is pulled to the centre. The pink circle and the dashed ring morph into the two linked rings of the logo; the other shapes are absorbed.
+3. **Title (1.5 s):** once the rings lock, "kunect" sets letter by letter in heavy lowercase, a short gradient rule draws under it, and "*close, by choice*" fades up in the serif.
+4. **Exit (0.6 s):** the stage scales up slightly as it fades into the sign-in screen.
+
+It plays once per install, "Skip intro" ends it at any time, a hairline at the bottom shows progress, the profile has "Replay intro", and with reduced motion it is a short fade. The composition is sized to about 82% of the screen width.
+
+## 7. Code structure
+
+```
+app/
+  App.tsx                 Fonts, providers, intro, signed-in / signed-out switch
+  assets/grain.png        The film-grain texture
+  src/screens/            Intro, AuthScreen, ProfileScreen, AlertsSheet,
+                          home/ (TopBar, PersonPanel, NowCard, MapCard, ForYou, IntervalSheet,
+                          ConnectStage, RequestStage, Home)
+  src/components/ui/      Design-system pieces
+  src/hooks/              useKunect (state + actions), useLocationSharing, useAppActive, useNow
+  src/lib/                api, theme (tokens, vibes), motion, moments, storage, format, types
+```
+
+Rules: colors, type and spacing come from the tokens; values computed at runtime (a progress angle, a screen size) are the only inline numbers; anything used twice becomes a component.
