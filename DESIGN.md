@@ -29,7 +29,7 @@ Dark, warm and a bit loud, like the apps people actually keep on their home scre
 
 ### Home, top to bottom
 
-- **Top bar:** the `kunect.` wordmark; a round glass bell with an unread badge; your avatar, which opens your profile. It frosts over the content as you scroll.
+- **Top bar:** the `kunect.` wordmark; a round glass bell with an unread badge; your avatar, which opens your profile. It frosts over the content as you scroll. Scrolling down tucks it away 1:1 with the scroll (its glass keeps covering the status bar while its contents shrink and fade); scrolling up brings it straight back; when the scroll stops it settles fully in or out by direction. It always shows near the top.
 - **"Your person" panel** (after the reference's friends row): a side-scrolling row of bubbles with two lines of text under each:
   - the two of you as one **pair pill** (overlapping avatars on a pill filled with both your colors), "are sharing" in lime or "are paused" in amber;
   - your partner with a breathing ring and their status line;

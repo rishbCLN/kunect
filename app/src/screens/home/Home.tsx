@@ -56,8 +56,34 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
   // bar into the profile. Closing reverses both.
   const depth = useSharedValue(0);
   const scrollY = useSharedValue(0);
-  const onScroll = useAnimatedScrollHandler((e) => {
-    scrollY.value = e.contentOffset.y;
+  // The top bar tucks away while you scroll down and comes back the moment you scroll up, the
+  // way it does in a browser. It follows the scroll 1:1 (clamped), and when your finger or the
+  // fling lets go it settles fully in or fully out, picking the side by the scroll's direction
+  // and speed, so it's never left half-hidden.
+  const barHide = useSharedValue(0); // 0 shown, 1 tucked away
+  const lastY = useSharedValue(0);
+  const lastDy = useSharedValue(0); // the latest scroll step: its sign is the direction (same on both platforms)
+  const settleBar = () => {
+    "worklet";
+    const d = lastDy.value;
+    const hide = scrollY.value < TOP_BAR_HEIGHT * 2 ? 0 : d > 2 ? 1 : d < -2 ? 0 : barHide.value > 0.5 ? 1 : 0;
+    barHide.value = withSpring(hide, { ...springs.snappy, overshootClamping: true });
+  };
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      const y = e.contentOffset.y;
+      const dy = y - lastY.value;
+      lastY.value = y;
+      if (dy !== 0) lastDy.value = dy;
+      scrollY.value = y;
+      if (y <= 0) barHide.value = 0;
+      else barHide.value = Math.min(1, Math.max(0, barHide.value + dy / TOP_BAR_HEIGHT));
+    },
+    onEndDrag: () => settleBar(),
+    onMomentumEnd: () => settleBar(),
+    onBeginDrag: () => {
+      lastY.value = scrollY.value;
+    },
   });
   const openProfile = useCallback(() => {
     setProfileOpen(true);
@@ -198,7 +224,7 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
         </Animated.View>
       </Animated.ScrollView>
 
-      <TopBar scrollY={scrollY} state={state} onAlerts={() => setAlertsOpen(true)} onProfile={openProfile} />
+      <TopBar scrollY={scrollY} hide={barHide} state={state} onAlerts={() => setAlertsOpen(true)} onProfile={openProfile} />
       </Animated.View>
 
       {state && (
