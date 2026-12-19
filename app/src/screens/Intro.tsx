@@ -299,7 +299,8 @@ export function Intro({ onDone, onReveal }: { onDone: () => void; /** Called as 
     () => t.value,
     (now, prev) => {
       // The top bar's wordmark stays hidden while ours flies, and is there, solid, as ours fades on landing.
-      mastheadHandoff.value = now >= ACT.exit[0] && now < ACT.exit[1] - 110 && skip.value === 0 && !reduced ? 1 : 0;
+      // It comes back a few frames before ours starts to fade, so a frame of lag never shows a gap.
+      mastheadHandoff.value = now >= ACT.exit[0] && now < ACT.exit[1] - 120 && skip.value === 0 && !reduced ? 1 : 0;
       if (prev == null || reduced) return;
       if (prev < ACT.lock[0] && now >= ACT.lock[0]) runOnJS(locked)();
       if (prev < ACT.exit[0] && now >= ACT.exit[0]) runOnJS(reveal)();
@@ -395,7 +396,9 @@ export function Intro({ onDone, onReveal }: { onDone: () => void; /** Called as 
   const nameGroup = useAnimatedStyle(() => {
     const g = word.value;
     if (!g.w) return { opacity: 0 };
-    const x = pull(seg(t.value, ACT.exit));
+    // It lands a moment before the end, holds, and only then hands over, so the two copies are
+    // only ever both visible when they're exactly on top of each other.
+    const x = pull(seg(t.value, [ACT.exit[0], ACT.exit[1] - 170]));
     const k = MASTHEAD.mark / wordSize;
     // Left edge at MASTHEAD.left, centred in the bar under the status bar.
     const dx = MASTHEAD.left + (g.w * k) / 2 - (g.x + g.w / 2);
