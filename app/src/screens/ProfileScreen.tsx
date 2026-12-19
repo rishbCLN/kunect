@@ -124,7 +124,10 @@ export function ProfileScreen({
   const toast = useToast();
   const me = state.me;
   const conn = state.connection?.status === "active" ? state.connection : null;
-  const partner = state.connection?.partner ?? null;
+  // Your partner only once they've said yes; a pending request isn't "with" anyone yet.
+  const partner = conn?.partner ?? null;
+  // Who reads your status line: your partner, or the person you sent a request to.
+  const reader = partner ?? (state.connection?.requestedByMe ? state.connection.partner : null);
   const v = VIBE[vibeOf(me)];
   const [name, setName] = useState(me.name);
   const [mood, setMood] = useState(me.mood ?? "");
@@ -351,7 +354,7 @@ export function ProfileScreen({
               onChangeText={setMood}
               maxLength={40}
               placeholder="e.g. heading home 🏠"
-              hint={`${firstName(partner?.name ?? "Your partner")} sees this under your name. Leave it empty to hide it.`}
+              hint={`${reader ? firstName(reader.name) : "Your partner"} sees this under your name. Leave it empty to hide it.`}
             />
             <Button
               variant="primary"
