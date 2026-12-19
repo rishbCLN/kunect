@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
+import { Wipe, type WipeTone } from "./src/components/motion/Wipe";
 import { screenIn, screenOut } from "./src/lib/motion";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ToastProvider } from "./src/components/ui/Toast";
@@ -30,6 +31,9 @@ function Root() {
   const { c } = useTheme();
   const [ready, setReady] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
+  // What's on screen. It trails `signedIn` while the wipe covers the swap.
+  const [shown, setShown] = useState(false);
+  const [wipe, setWipe] = useState<{ run: number; tone: WipeTone }>({ run: 0, tone: "brand" });
   const [intro, setIntro] = useState(false);
   // While the intro plays, the screen beneath waits, so its entrance plays as the intro leaves.
   const [revealed, setRevealed] = useState(false);
@@ -47,6 +51,7 @@ function Root() {
     (async () => {
       const saved = await loadSaved();
       setSignedIn(saved.signedIn);
+      setShown(saved.signedIn);
       const firstTime = !(await storage.get(INTRO_SEEN));
       setIntro(firstTime);
       setRevealed(!firstTime);
@@ -68,6 +73,14 @@ function Root() {
     await signedOut();
   }, [signedOut]);
 
+  // Signing in or out starts the wipe; the screens swap once it covers them.
+  useEffect(() => {
+    if (!ready || signedIn === shown) return;
+    if (!revealed) return setShown(signedIn);
+    setWipe((w) => ({ run: w.run + 1, tone: signedIn ? "brand" : "plain" }));
+  }, [signedIn, ready]);
+  const covered = useCallback(() => setShown(signedIn), [signedIn]);
+
   const introDone = useCallback(() => {
     setIntro(false);
     storage.set(INTRO_SEEN, "1").catch(() => {});
@@ -79,10 +92,10 @@ function Root() {
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <StatusBar style="light" />
       {revealed && (
-        // Switching between signed out and signed in is a screen change of its own: the old
-        // screen sinks back and fades, the new one settles in from slightly larger.
-        <Animated.View key={signedIn ? "home" : "auth"} entering={screenIn} exiting={screenOut} style={StyleSheet.absoluteFill}>
-          {signedIn ? (
+        // Switching between signed out and signed in happens under the wipe; as the wipe
+        // dissolves, the new screen settles in from slightly larger.
+        <Animated.View key={shown ? "home" : "auth"} entering={screenIn} exiting={screenOut} style={StyleSheet.absoluteFill}>
+          {shown ? (
             <Home
               onSignedOut={signedOut}
               onSignOut={signOut}
@@ -96,6 +109,7 @@ function Root() {
           )}
         </Animated.View>
       )}
+      <Wipe run={wipe.run} tone={wipe.tone} onCovered={covered} />
       {intro && <Intro onDone={introDone} onReveal={() => setRevealed(true)} />}
     </View>
   );

@@ -20,8 +20,14 @@
 import { useEffect, useMemo } from "react";
 import type { LayoutChangeEvent } from "react-native";
 import { Gesture } from "react-native-gesture-handler";
-import { runOnJS, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import { makeMutable, runOnJS, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { dur, ease, haptic, press, rubber, springs } from "../../lib/motion";
+
+/**
+ * Where on the screen the last tap that counted landed (screen coordinates). Transitions that
+ * start from "where you touched", like the sign-in wipe, read it.
+ */
+export const lastTap = makeMutable({ x: -1, y: -1, t: 0 });
 
 /** The light is drawn once at this size and scaled, so only transforms animate. */
 export const LIGHT_SIZE = 180;
@@ -155,7 +161,9 @@ export function usePressPhysics({ enabled, scaleTo = press.scale, tilt = true, b
       .onTouchesUp((e) => {
         const t = e.changedTouches[0];
         if (held.value === 0) return;
-        letGo(!!t && on.value === 1 && !outside(t.x, t.y));
+        const committed = !!t && on.value === 1 && !outside(t.x, t.y);
+        if (committed && t) lastTap.value = { x: t.absoluteX, y: t.absoluteY, t: Date.now() };
+        letGo(committed);
       })
       .onTouchesCancelled(() => {
         // A scroll view took the touch: no tap happened.
