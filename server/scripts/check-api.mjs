@@ -121,7 +121,13 @@ ok("withdraw", await status("/api/connection/interval", { token: A, body: { acti
 ok("withdrawal told", (await state(B)).notifications[0]?.type, "interval_declined");
 
 // Alerts
-ok("unread before", (await state(B)).unreadCount > 0, true);
+const seenB = await state(B);
+ok("unread before", seenB.unreadCount > 0, true);
+await new Promise((r) => setTimeout(r, 5));
+ok("pause after B's list loaded", await status("/api/connection/pause", { token: A, body: { paused: true } }), 200);
+ok("mark read up to what was shown", await status("/api/notifications/read", { token: B, body: { upTo: seenB.notifications[0].createdAt } }), 200);
+ok("a newer alert stays unread", (await state(B)).unreadCount, 1);
+ok("resume", await status("/api/connection/pause", { token: A, body: { paused: false } }), 200);
 ok("mark read", await status("/api/notifications/read", { token: B, body: {} }), 200);
 ok("unread after", (await state(B)).unreadCount, 0);
 

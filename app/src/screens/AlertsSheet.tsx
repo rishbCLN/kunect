@@ -26,7 +26,8 @@ export function AlertsSheet({
   alerts: AlertItem[];
   unreadCount: number;
   now: number;
-  onMarkRead: () => void;
+  /** Marks read every alert up to `upTo` (the newest one on screen). */
+  onMarkRead: (upTo?: string) => void;
 }) {
   const { c } = useTheme();
   // Alerts that were unread when the sheet opened stay highlighted until it closes, or until
@@ -35,12 +36,13 @@ export function AlertsSheet({
   useEffect(() => {
     if (!open) return;
     setHighlighted(new Set(alerts.filter((a) => !a.read).map((a) => a.id)));
-    if (unreadCount > 0) onMarkRead();
+    // Only what is on screen: an alert that lands while the sheet opens stays unread.
+    if (unreadCount > 0) onMarkRead(alerts[0]?.createdAt);
     // Runs once each time the sheet opens; the other values are read at that moment.
   }, [open]);
   const markAll = () => {
     setHighlighted(new Set());
-    onMarkRead();
+    onMarkRead(alerts[0]?.createdAt);
   };
 
   return (

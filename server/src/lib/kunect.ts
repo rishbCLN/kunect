@@ -581,8 +581,17 @@ export async function updateProfile(userId: string, input: Record<string, unknow
   });
 }
 
-export async function markNotificationsRead(userId: string): Promise<void> {
+/**
+ * Marks alerts read. With `upTo` (the time of the newest alert the phone showed), alerts that
+ * arrived after it stay unread, so one that lands while the list is opening isn't lost.
+ */
+export async function markNotificationsRead(userId: string, upTo?: unknown): Promise<void> {
+  const limit = typeof upTo === "string" ? Date.parse(upTo) : NaN;
   tx((d) => {
-    d.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL").run(now(), userId);
+    if (Number.isFinite(limit)) {
+      d.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL AND created_at <= ?").run(now(), userId, limit);
+    } else {
+      d.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL").run(now(), userId);
+    }
   });
 }

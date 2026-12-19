@@ -17,7 +17,8 @@ export interface KunectActions {
   setPaused: (paused: boolean) => Promise<boolean>;
   proposeInterval: (minutes: number) => Promise<boolean>;
   answerInterval: (accept: boolean) => Promise<boolean>;
-  markAllRead: () => Promise<void>;
+  /** `upTo`: the time of the newest alert on screen, so newer ones stay unread. */
+  markAllRead: (upTo?: string) => Promise<void>;
   deleteAccount: () => Promise<boolean>;
   updateProfile: (changes: ProfileChanges) => Promise<boolean>;
 }
@@ -109,9 +110,9 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
     proposeInterval: (minutes) => run("interval", "/api/connection/interval", { action: "propose", minutes }, "Suggestion sent"),
     answerInterval: (accept) => run("interval", "/api/connection/interval", { action: accept ? "accept" : "decline" }),
     // Runs in the background: it must not block other buttons or show an error.
-    markAllRead: async () => {
+    markAllRead: async (upTo) => {
       try {
-        await api("/api/notifications/read", {});
+        await api("/api/notifications/read", upTo ? { upTo } : {});
         await refresh();
       } catch {
         // Marking alerts read can wait for the next try.
