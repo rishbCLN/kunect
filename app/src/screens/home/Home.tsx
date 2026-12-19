@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { BackHandler, Platform, RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   cancelAnimation,
+  runOnJS,
   Easing,
   FadeOut,
   interpolate,
@@ -115,6 +117,36 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
     transform: [{ scale: interpolate(depth.value, [0, 1], [1, 0.93]) }],
     borderRadius: interpolate(depth.value, [0, 1], [0, 36]),
   }));
+
+  // Swipe back: drag from the left edge of the profile to the right. The profile follows the
+  // finger (tipping away a touch as it goes) and home comes forward under it in step, so you
+  // can peek and change your mind. Letting go projects the throw: past half the screen it
+  // closes at the thrown speed; otherwise it springs back. Same edge as the system back swipe.
+  const { width } = useWindowDimensions();
+  const swipeX = useSharedValue(0);
+  const swipeBack = Gesture.Pan()
+    .hitSlop({ left: 0, width: 28 })
+    .activeOffsetX(12)
+    .failOffsetY([-14, 14])
+    .onUpdate((e) => {
+      swipeX.value = Math.max(0, e.translationX);
+      depth.value = 1 - Math.min(1, swipeX.value / width);
+    })
+    .onEnd((e) => {
+      if (swipeX.value + e.velocityX * 0.2 > width / 2) {
+        swipeX.value = withSpring(width, { ...springs.gentle, velocity: e.velocityX, overshootClamping: true });
+        runOnJS(closeProfile)();
+      } else {
+        swipeX.value = withSpring(0, { ...springs.snappy, velocity: e.velocityX });
+        depth.value = withSpring(1, springs.snappy);
+      }
+    });
+  const profileDrag = useAnimatedStyle(() => ({
+    transform: [{ perspective: 1200 }, { translateX: swipeX.value }, { rotateY: `${-interpolate(swipeX.value, [0, width], [0, 8])}deg` }],
+  }));
+  useEffect(() => {
+    if (profileOpen) swipeX.value = 0;
+  }, [profileOpen, swipeX]);
 
   // Android's back button closes the profile first.
   useEffect(() => {
@@ -260,6 +292,8 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
           )}
           {profileOpen && (
             <Animated.View entering={profileIn} exiting={FadeOut.duration(dur.base).reduceMotion(ReduceMotion.System)} style={[StyleSheet.absoluteFill, styles.overlay]}>
+              <GestureDetector gesture={swipeBack}>
+              <Animated.View style={[styles.flex, profileDrag]}>
               <ProfileScreen
                 state={state}
                 pending={pending}
@@ -272,6 +306,8 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
                   onReplayIntro();
                 }}
               />
+              </Animated.View>
+              </GestureDetector>
             </Animated.View>
           )}
         </>
