@@ -134,6 +134,7 @@ Motion explains change and makes things feel physical. Built with Reanimated.
 - **Code tiles:** dealt from a small messy stack in the middle of the row, one after another, each turning from its stacked angle to its resting tilt and landing with a bounce. A new code deals again.
 - **Fields:** on focus the edge warms to hot pink, the panel lightens and a glow blooms, while the label and icon cross over to pink, all on one clamped spring. An error shudders the field once, turns the edge red and unfolds the message from under the field while the fields below make room. Show password makes the eye blink: it shuts, swaps, and opens.
 - **Interval picker:** the gradient block travels between tiles like a drop of liquid, leading edges first, so it stretches toward its target (in both directions across rows) and settles. It carries a white copy of the labels clipped to its shape, so labels turn white exactly where it passes. The tile your partner suggested pings with a ripple that runs in from its edge.
+- **Profile pickers:** choices move the moment you tap and slide back if saving fails. The white vibe ring and the emoji highlight travel like the interval block (`useLiquidRect`, springs in `motion.liquid`). A new vibe floods out of its swatch; a new emoji hops into its cell with squash and stretch.
 - **Errors:** a short shake on the form or code input, with an error haptic.
 
 ## 6. Intro sequence

@@ -28,7 +28,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { dur, ease, haptic, springs } from "../../lib/motion";
+import { dur, ease, haptic, liquid, springs } from "../../lib/motion";
 import { radius, space, useTheme } from "../../lib/theme";
 import { Text } from "./Text";
 
@@ -39,8 +39,7 @@ const OUT = 3;
 const clean = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, LENGTH);
 
 /** The ring's two edges: the one in front is stiff, the one behind is loose. */
-const LEAD = { damping: 22, stiffness: 520, mass: 0.6, reduceMotion: ReduceMotion.System };
-const TRAIL = { damping: 20, stiffness: 210, mass: 0.8, reduceMotion: ReduceMotion.System };
+const { lead: LEAD, trail: TRAIL } = liquid;
 
 /** A character dropping into its box: falls in, overshoots a hair, lands. */
 const charIn = (delay: number) =>

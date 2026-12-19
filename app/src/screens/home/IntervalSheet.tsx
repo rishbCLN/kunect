@@ -2,7 +2,8 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useState } from "react";
 import { StyleSheet, View, type LayoutRectangle } from "react-native";
-import Animated, { ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSpring, withTiming } from "react-native-reanimated";
+import { useLiquidRect } from "../../components/motion/useLiquidRect";
 import { Button } from "../../components/ui/Button";
 import { Banner } from "../../components/ui/Pieces";
 import { PressableScale } from "../../components/ui/PressableScale";
@@ -14,10 +15,6 @@ import { BRAND_GRADIENT, c, firstName, radius, space } from "../../lib/theme";
 import { ALLOWED_INTERVALS, type ConnectionView } from "../../lib/types";
 
 const NOTE: Record<number, string> = { 5: "very often", 10: "often", 15: "the default", 30: "relaxed", 60: "once an hour" };
-
-/** The highlight's edges: the one in front of the move is stiff, the one behind is loose. */
-const LEAD = { damping: 22, stiffness: 480, mass: 0.6, reduceMotion: ReduceMotion.System };
-const TRAIL = { damping: 19, stiffness: 190, mass: 0.85, reduceMotion: ReduceMotion.System };
 
 /** What a tile says, drawn the same way in the tile and in the highlight's white copy. */
 function TileLabel({ m, current, suggested, onColor }: { m: number; current: number; suggested: boolean; onColor?: boolean }) {
@@ -47,35 +44,9 @@ function TileLabel({ m, current, suggested, onColor }: { m: number; current: num
  * instead of every label swapping colour at once.
  */
 function Indicator({ rects, current, suggestedAt }: { rects: Record<number, LayoutRectangle>; current: number; suggestedAt?: number }) {
-  const reduced = useReducedMotion();
-  const rect = rects[current] ?? null;
-  const l = useSharedValue(rect?.x ?? 0);
-  const t = useSharedValue(rect?.y ?? 0);
-  const r = useSharedValue(rect ? rect.x + rect.width : 0);
-  const b = useSharedValue(rect ? rect.y + rect.height : 0);
-  const seen = useSharedValue(rect ? 1 : 0);
-  useEffect(() => {
-    if (!rect) return;
-    const R = rect.x + rect.width;
-    const B = rect.y + rect.height;
-    if (!seen.value || reduced) {
-      l.value = rect.x;
-      t.value = rect.y;
-      r.value = R;
-      b.value = B;
-      seen.value = 1;
-      return;
-    }
-    const right = rect.x > l.value;
-    const down = rect.y > t.value;
-    l.value = withSpring(rect.x, right ? TRAIL : LEAD);
-    r.value = withSpring(R, right ? LEAD : TRAIL);
-    t.value = withSpring(rect.y, down ? TRAIL : LEAD);
-    b.value = withSpring(B, down ? LEAD : TRAIL);
-  }, [rect?.x, rect?.y, rect?.width, rect?.height, reduced]);
-  const box = useAnimatedStyle(() => ({ left: l.value, top: t.value, width: r.value - l.value, height: b.value - t.value, opacity: seen.value }));
+  const { style: box, left, top } = useLiquidRect(rects[current]);
   // The white labels stay put on the grid while the window over them moves.
-  const copy = useAnimatedStyle(() => ({ transform: [{ translateX: -l.value }, { translateY: -t.value }] }));
+  const copy = useAnimatedStyle(() => ({ transform: [{ translateX: -left.value }, { translateY: -top.value }] }));
   return (
     <Animated.View pointerEvents="none" style={[styles.indicator, box]}>
       <LinearGradient colors={BRAND_GRADIENT} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />

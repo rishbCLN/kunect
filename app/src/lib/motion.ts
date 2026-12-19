@@ -93,6 +93,16 @@ export function rubber(d: number, limit: number, dim: number): number {
   return d < 0 ? -r : r;
 }
 
+/**
+ * Liquid selection: a highlight that moves between options travels with its leading edge on
+ * a stiff spring and its trailing edge on a loose one, so it stretches toward where it's going
+ * and then settles. Used by useLiquidRect (pickers) and the code input's focus ring.
+ */
+export const liquid = {
+  lead: { damping: 22, stiffness: 500, mass: 0.6, ...sys },
+  trail: { damping: 19, stiffness: 200, mass: 0.85, ...sys },
+} satisfies Record<string, WithSpringConfig>;
+
 /** Kept for older call sites: the press/release pair. */
 export const spring = springs.press;
 export const softSpring = springs.gentle;

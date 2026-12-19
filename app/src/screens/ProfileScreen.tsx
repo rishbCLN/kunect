@@ -20,6 +20,7 @@ import { Text } from "../components/ui/Text";
 import { Aura, Grain } from "../components/ui/Texture";
 import { useToast } from "../components/ui/Toast";
 import type { ProfileChanges } from "../hooks/useKunect";
+import { EmojiPicker, VibePicker } from "./ProfilePickers";
 import { currentServer } from "../lib/api";
 import { intervalLabel } from "../lib/format";
 import { backdropIn, enter, haptic, springs } from "../lib/motion";
@@ -336,76 +337,12 @@ export function ProfileScreen({
             <Text variant="xs" weight="semibold" tone="secondary" caps>
               your vibe
             </Text>
-            <View style={styles.swatches} accessibilityRole="radiogroup" accessibilityLabel="Your vibe">
-              {VIBE_ORDER.map((key) => {
-                const sw = VIBE[key];
-                const selected = vibeOf(me) === key;
-                return (
-                  <PressableScale
-                    key={key}
-                    accessibilityRole="radio"
-                    accessibilityLabel={sw.name}
-                    accessibilityState={{ checked: selected, disabled: saving }}
-                    disabled={saving}
-                    scaleTo={0.85}
-                    onPress={() => {
-                      if (selected) return;
-                      haptic.select();
-                      onUpdate({ vibe: key });
-                    }}
-                    style={styles.swatch}
-                  >
-                    {/* The white ring pops onto the newly chosen color. */}
-                    {selected && <Animated.View key={key} entering={enter.pop()} style={styles.swatchRing} />}
-                    <LinearGradient colors={[sw.from, sw.to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.swatchFill} />
-                  </PressableScale>
-                );
-              })}
-            </View>
+            <VibePicker value={vibeOf(me)} disabled={saving} onPick={(vibe) => onUpdate({ vibe })} />
 
             <Text variant="xs" weight="semibold" tone="secondary" caps>
               your emoji
             </Text>
-            <View style={styles.emojis} accessibilityRole="radiogroup" accessibilityLabel="Your emoji">
-              <PressableScale
-                accessibilityRole="radio"
-                accessibilityLabel="No emoji, show my initials"
-                accessibilityState={{ checked: !me.emoji, disabled: saving }}
-                disabled={saving}
-                scaleTo={0.85}
-                onPress={() => {
-                  if (!me.emoji) return;
-                  haptic.select();
-                  onUpdate({ emoji: null });
-                }}
-                style={[styles.emoji, !me.emoji && styles.emojiOn]}
-              >
-                <Text variant="xs" weight="heavy">
-                  Aa
-                </Text>
-              </PressableScale>
-              {EMOJIS.map((e) => (
-                <PressableScale
-                  key={e}
-                  accessibilityRole="radio"
-                  accessibilityLabel={e}
-                  accessibilityState={{ checked: me.emoji === e, disabled: saving }}
-                  disabled={saving}
-                  scaleTo={0.8}
-                  tilt={-8}
-                  onPress={() => {
-                    if (me.emoji === e) return;
-                    haptic.select();
-                    onUpdate({ emoji: e });
-                  }}
-                  style={[styles.emoji, me.emoji === e && styles.emojiOn]}
-                >
-                  <Animated.View key={me.emoji === e ? "on" : "off"} entering={me.emoji === e ? enter.pop() : undefined}>
-                    <Text variant="lg">{e}</Text>
-                  </Animated.View>
-                </PressableScale>
-              ))}
-            </View>
+            <EmojiPicker value={me.emoji ?? null} options={EMOJIS} disabled={saving} onPick={(emoji) => onUpdate({ emoji })} />
 
             <Field label="Name" value={name} onChangeText={setName} maxLength={40} autoComplete="given-name" hint="Your partner sees this name." />
             <Field
@@ -531,13 +468,6 @@ const styles = StyleSheet.create({
   momentEmoji: { fontSize: 34, lineHeight: 42 },
   momentText: { color: "#fff" },
   momentDate: { color: "rgba(255,255,255,0.75)" },
-  swatches: { flexDirection: "row", justifyContent: "space-between" },
-  swatch: { width: 46, height: 46, borderRadius: 23, padding: 5 },
-  swatchRing: { ...StyleSheet.absoluteFill, borderRadius: 23, borderWidth: 3, borderColor: "#fff" },
-  swatchFill: { flex: 1, borderRadius: 20 },
-  emojis: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
-  emoji: { width: 42, height: 42, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: c.glass },
-  emojiOn: { backgroundColor: c.brandSoft, borderWidth: 2, borderColor: c.brand },
   codeRow: { flexDirection: "row", alignItems: "center", gap: space[3] },
   code: { fontSize: 30, lineHeight: 36, letterSpacing: 6, color: c.text },
   group: { padding: space[2], gap: 0 },
