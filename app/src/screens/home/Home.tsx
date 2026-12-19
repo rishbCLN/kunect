@@ -300,7 +300,7 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
                 onClose={closeProfile}
                 onUpdate={actions.updateProfile}
                 onSignOut={onSignOut}
-                onDeleteAccount={actions.deleteAccount}
+                actions={actions}
                 onReplayIntro={() => {
                   closeProfile();
                   onReplayIntro();

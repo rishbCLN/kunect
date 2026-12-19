@@ -19,7 +19,8 @@ import { PressableScale } from "../components/ui/PressableScale";
 import { Text } from "../components/ui/Text";
 import { Aura, Grain } from "../components/ui/Texture";
 import { useToast } from "../components/ui/Toast";
-import type { ProfileChanges } from "../hooks/useKunect";
+import type { KunectActions, ProfileChanges } from "../hooks/useKunect";
+import { SecuritySheet, type SecurityMode } from "./SecuritySheet";
 import { EmojiPicker, VibePicker } from "./ProfilePickers";
 import { currentServer } from "../lib/api";
 import { intervalLabel } from "../lib/format";
@@ -109,7 +110,7 @@ export function ProfileScreen({
   onClose,
   onUpdate,
   onSignOut,
-  onDeleteAccount,
+  actions,
   onReplayIntro,
 }: {
   state: StateResponse;
@@ -117,7 +118,7 @@ export function ProfileScreen({
   onClose: () => void;
   onUpdate: (changes: ProfileChanges) => Promise<boolean>;
   onSignOut: () => Promise<void>;
-  onDeleteAccount: () => Promise<boolean>;
+  actions: KunectActions;
   onReplayIntro: () => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -132,7 +133,7 @@ export function ProfileScreen({
   const [name, setName] = useState(me.name);
   const [mood, setMood] = useState(me.mood ?? "");
   const [signingOut, setSigningOut] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [sheet, setSheet] = useState<SecurityMode | null>(null);
   const saving = pending === "profile";
   // Below-the-fold sections mount once the opening flight has landed, so the first frames of
   // the transition only have the header to draw and stay smooth.
@@ -186,24 +187,11 @@ export function ProfileScreen({
   }));
   const dirtyText = name.trim() !== me.name || (mood.trim() || null) !== me.mood;
 
-  function confirmDelete() {
-    Alert.alert(
-      "Delete your account?",
-      state.connection
-        ? "Your connection ends and your partner is told. Your account, locations and alerts are deleted. This can't be undone."
-        : "Your account and alerts are deleted. This can't be undone.",
-      [
-        { text: "Keep my account", style: "cancel" },
-        {
-          text: "Delete account",
-          style: "destructive",
-          onPress: async () => {
-            setDeleting(true);
-            if (!(await onDeleteAccount())) setDeleting(false);
-          },
-        },
-      ],
-    );
+  function confirmNewCode() {
+    Alert.alert("Get a new invite code?", "Your current code stops working right away. Anyone who has it will need the new one. A request already sent to you stays.", [
+      { text: "Keep this code", style: "cancel" },
+      { text: "New code", onPress: () => actions.newCode() },
+    ]);
   }
 
   return (
@@ -393,12 +381,26 @@ export function ProfileScreen({
                 Copy
               </Button>
             </View>
+            <View style={styles.codeFoot}>
+              <Text variant="xs" tone="muted" style={styles.flex}>
+                Shared it somewhere you shouldn't have? Swap it, and the old one stops working.
+              </Text>
+              <Button size="sm" variant="glass" icon="refresh-cw" loading={pending === "code"} disabled={pending !== null} onPress={confirmNewCode}>
+                New code
+              </Button>
+            </View>
           </Panel>
 
           {/* App and account */}
           <Group>
             <Row icon="server" label="Server" value={currentServer()} />
             <Row icon="play-circle" label="Replay intro" onPress={onReplayIntro} />
+            <Row
+              icon="shield"
+              label="Sign-in and security"
+              value={state.blocked.length ? `Password, your phones, ${state.blocked.length} blocked` : "Password, your phones, blocked people"}
+              onPress={() => setSheet("security")}
+            />
             <Row
               icon="log-out"
               label="Sign out"
@@ -409,7 +411,7 @@ export function ProfileScreen({
                 setSigningOut(false);
               }}
             />
-            <Row icon="trash-2" label="Delete account" danger loading={deleting} onPress={confirmDelete} />
+            <Row icon="trash-2" label="Delete account" danger onPress={() => setSheet("delete")} />
           </Group>
 
           <Text variant="xs" tone="muted" align="center">
@@ -418,6 +420,8 @@ export function ProfileScreen({
         </View>
         )}
       </Animated.ScrollView>
+
+      <SecuritySheet open={sheet !== null} mode={sheet ?? "security"} onClose={() => setSheet(null)} state={state} actions={actions} pending={pending} />
 
       <View style={[styles.header, { paddingTop: insets.top + space[2] }]}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.headerBg, headerBg]} />
@@ -472,6 +476,7 @@ const styles = StyleSheet.create({
   momentText: { color: "#fff" },
   momentDate: { color: "rgba(255,255,255,0.75)" },
   codeRow: { flexDirection: "row", alignItems: "center", gap: space[3] },
+  codeFoot: { flexDirection: "row", alignItems: "center", gap: space[3], marginTop: space[4], paddingTop: space[4], borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border },
   code: { fontSize: 30, lineHeight: 36, letterSpacing: 6, color: c.text },
   group: { padding: space[2], gap: 0 },
   row: { flexDirection: "row", alignItems: "center", gap: space[3], paddingVertical: space[3], paddingHorizontal: space[3], borderRadius: radius.md },
