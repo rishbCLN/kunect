@@ -33,9 +33,10 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
+import Svg, { Circle } from "react-native-svg";
 import { dur, ease, haptic, springs } from "../../lib/motion";
 import { BRAND, BRAND_GRADIENT, c, radius, space } from "../../lib/theme";
+import { Light, TouchLight } from "../motion/TouchLight";
 import { LIGHT_SIZE, usePressPhysics } from "../motion/usePressPhysics";
 import { Text } from "./Text";
 
@@ -177,12 +178,10 @@ export function Button({ children, onPress, variant = "glass", size = "md", icon
         />
         <Animated.View pointerEvents="none" style={[styles.layer, styles.clip, body]}>
           {variant === "primary" && <LinearGradient colors={BRAND_GRADIENT} start={{ x: 0, y: 0.2 }} end={{ x: 1, y: 0.8 }} style={StyleSheet.absoluteFill} />}
-          <Animated.View style={[styles.light, physics.light]}>
-            <Light color={tint.color} strength={tint.strength} id={`l-${variant}`} />
-          </Animated.View>
+          <TouchLight style={physics.light} color={tint.color} strength={tint.strength} />
           {loud && (
             <Animated.View style={[styles.charge, chargeStyle]}>
-              <Light color="#FFFFFF" strength={0.55} id={`c-${variant}`} />
+              <Light color="#FFFFFF" strength={0.55} />
             </Animated.View>
           )}
         </Animated.View>
@@ -208,22 +207,6 @@ export function Button({ children, onPress, variant = "glass", size = "md", icon
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 const ACircle = Animated.createAnimatedComponent(Circle);
-
-/** A soft round light, drawn once at LIGHT_SIZE; only its transform and opacity animate. */
-function Light({ color, strength, id }: { color: string; strength: number; id: string }) {
-  return (
-    <Svg width={LIGHT_SIZE} height={LIGHT_SIZE}>
-      <Defs>
-        <RadialGradient id={id} cx="50%" cy="50%" r="50%">
-          <Stop offset="0" stopColor={color} stopOpacity={strength} />
-          <Stop offset="0.45" stopColor={color} stopOpacity={strength * 0.45} />
-          <Stop offset="1" stopColor={color} stopOpacity={0} />
-        </RadialGradient>
-      </Defs>
-      <Circle cx={LIGHT_SIZE / 2} cy={LIGHT_SIZE / 2} r={LIGHT_SIZE / 2} fill={`url(#${id})`} />
-    </Svg>
-  );
-}
 
 /**
  * The busy indicator: an arc whose length breathes (it grows while it turns, then its tail
@@ -260,7 +243,6 @@ const styles = StyleSheet.create({
   base: { borderRadius: radius.full, alignItems: "center", justifyContent: "center" },
   layer: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, borderRadius: radius.full },
   clip: { overflow: "hidden" },
-  light: { position: "absolute", left: 0, top: 0, width: LIGHT_SIZE, height: LIGHT_SIZE },
   charge: { position: "absolute", top: "50%", left: "50%", marginTop: -LIGHT_SIZE / 2, marginLeft: -LIGHT_SIZE / 2, width: LIGHT_SIZE, height: LIGHT_SIZE },
   content: { flexDirection: "row", alignItems: "center", gap: space[2] },
   center: { alignItems: "center", justifyContent: "center" },

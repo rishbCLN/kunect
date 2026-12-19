@@ -35,9 +35,11 @@ export interface PressPhysicsOptions {
   tilt?: boolean;
   /** Extra scale on top of the press (0 = none), for moments the owner drives itself. */
   boost?: SharedValue<number>;
+  /** A flat turn (degrees) at full press, for sticker-like cards that twist as they're pressed. */
+  twist?: number;
 }
 
-export function usePressPhysics({ enabled, scaleTo = press.scale, tilt = true, boost }: PressPhysicsOptions) {
+export function usePressPhysics({ enabled, scaleTo = press.scale, tilt = true, boost, twist = 0 }: PressPhysicsOptions) {
   const reduced = useReducedMotion();
 
   const on = useSharedValue(enabled ? 1 : 0);
@@ -177,6 +179,7 @@ export function usePressPhysics({ enabled, scaleTo = press.scale, tilt = true, b
         // Pressing the right side pushes the right edge away; pressing low pushes the bottom away.
         { rotateX: `${-ny.value * press.tiltX * p.value}deg` },
         { rotateY: `${nx.value * maxY * p.value}deg` },
+        { rotate: `${twist * p.value}deg` },
         // Stretch along the drag, give a little across it, so the volume reads as constant.
         { scaleX: s * (1 + press.stretch * sx - press.stretch * 0.5 * sy) },
         { scaleY: s * (1 + press.stretch * sy - press.stretch * 0.5 * sx) },

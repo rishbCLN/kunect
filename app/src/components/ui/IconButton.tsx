@@ -2,8 +2,8 @@
 import { Feather } from "@expo/vector-icons";
 import { useEffect, useRef, type ReactNode } from "react";
 import { StyleSheet } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming, ZoomIn, ZoomOut } from "react-native-reanimated";
-import { haptic } from "../../lib/motion";
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, ZoomIn, ZoomOut } from "react-native-reanimated";
+import { haptic, springs } from "../../lib/motion";
 import { c, radius, TAP } from "../../lib/theme";
 import { PressableScale } from "./PressableScale";
 import { Text } from "./Text";
@@ -27,18 +27,21 @@ export function IconButton({
   children?: ReactNode;
 }) {
   const bg = tone === "glass" ? c.glassStrong : tone === "dark" ? "rgba(10,9,14,0.6)" : "transparent";
-  // When something new arrives (the badge goes up), the icon rings like a little bell and the
-  // badge pops; it never moves for a badge going down.
+  // When something new arrives (the badge goes up), the bell is struck: it swings from its top
+  // on an underdamped spring kicked with an angular velocity, so the swing decays like a real
+  // bell instead of playing back a fixed wiggle. A second arrival mid-swing strikes it again from
+  // wherever it is. It never moves for a badge going down.
+  const reduced = useReducedMotion();
   const ring = useSharedValue(0);
   const last = useRef(badge);
   useEffect(() => {
     if (badge > last.current) {
-      ring.value = withSequence(...[14, -12, 9, -6, 3, 0].map((v) => withTiming(v, { duration: 70 })));
+      if (!reduced) ring.value = withSpring(0, { ...springs.bouncy, damping: 4, stiffness: 420, mass: 0.5, velocity: 420 });
       haptic.select();
     }
     last.current = badge;
-  }, [badge, ring]);
-  const iconStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${ring.value}deg` }] }));
+  }, [badge, ring, reduced]);
+  const iconStyle = useAnimatedStyle(() => ({ transformOrigin: "50% 8%", transform: [{ rotate: `${ring.value}deg` }] }));
   return (
     <PressableScale
       accessibilityRole="button"
@@ -46,7 +49,8 @@ export function IconButton({
       onPress={onPress}
       scaleTo={0.88}
       hitSlop={6}
-      style={[styles.button, { width: size, height: size, backgroundColor: bg, borderColor: c.border, borderWidth: tone === "plain" ? 0 : StyleSheet.hairlineWidth }]}
+      light={tone === "plain" ? undefined : { strength: 0.22 }}
+      style={[styles.button, { width: size, height: size, borderRadius: size / 2, backgroundColor: bg, borderColor: c.border, borderWidth: tone === "plain" ? 0 : StyleSheet.hairlineWidth }]}
     >
       {children ?? (icon && (
         <Animated.View style={iconStyle}>
