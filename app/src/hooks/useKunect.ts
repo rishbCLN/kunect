@@ -45,6 +45,7 @@ export interface KunectActions {
   endTrip: () => Promise<boolean>;
   /** Sends a nudge; quick and quiet, no busy state. */
   nudge: (kind: NudgeKind) => Promise<boolean>;
+  answerQuestion: (answer: string) => Promise<boolean>;
   /** Quietly records whether this phone shares with the app closed (no toast, no busy state). */
   setBackgroundFlag: (on: boolean) => Promise<void>;
 }
@@ -199,6 +200,7 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
         return false;
       }
     },
+    answerQuestion: (answer) => run("question", "/api/question", { answer }),
     setBackgroundFlag: async (on) => {
       try {
         await api("/api/sharing", { background: on });

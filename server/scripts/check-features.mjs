@@ -44,10 +44,11 @@ function ok(name, got, want) {
 const rnd = () => 1 + Math.floor(Math.random() * 250);
 const IP = `10.${rnd()}.${rnd()}.${rnd()}`;
 const newIp = () => `10.${rnd()}.${rnd()}.${rnd()}`;
-async function call(p, { token, body, method, ip = IP } = {}) {
+async function call(p, { token, body, method, ip = IP, headers = {} } = {}) {
   const res = await fetch(BASE + p, {
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: {
+      ...headers,
       "X-Forwarded-For": ip,
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -392,6 +393,36 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
   ok("paused: not shown as together", (await state(B)).together.since, null);
   await call("/api/connection/disconnect", { token: A, body: {} });
   ok("ending deletes it", file.prepare("SELECT count(*) FROM together_sessions WHERE connection_id = ?").pluck().get(conn), 0);
+}
+
+// ---------------------------------------------------------------------------
+// Daily question: same question for both, the partner's answer revealed after yours
+// ---------------------------------------------------------------------------
+{
+  const { A, B, conn } = await pair("Que", "Stion");
+  await call("/api/state", { token: A, headers: { "X-Kunect-Time-Zone": "Asia/Kolkata" } });
+  await call("/api/state", { token: A, headers: { "X-Kunect-Time-Zone": "Not/AZone" } });
+  ok("the phone's time zone is kept, nonsense ignored", file.prepare("SELECT time_zone FROM users WHERE id = (SELECT requester_id FROM connections WHERE id = ?)").pluck().get(conn), "Asia/Kolkata");
+  const qA = (await state(A)).question;
+  const qB = (await state(B)).question;
+  ok("both get the same question today", [qA.text === qB.text, qA.day === qB.day, qA.text.length > 10], [true, true, true]);
+  ok("an empty answer is refused", await status("/api/question", { token: B, body: { answer: "   " } }), 400);
+  ok("answer", await status("/api/question", { token: B, body: { answer: "The pancakes on Sunday" } }), 200);
+  ok("once a day", await status("/api/question", { token: B, body: { answer: "again" } }), 409);
+  const afterB = (await state(A)).question;
+  ok("the partner knows you answered, but can't read it yet", [afterB.partnerAnswered, afterB.partner], [true, null]);
+  ok("and is nudged to answer", (await lastAlert(A))?.message.includes("Answer yours to see theirs"), true);
+  await call("/api/question", { token: A, body: { answer: "Our walk by the lake" } });
+  ok("answering reveals theirs", (await state(A)).question.partner, "The pancakes on Sunday");
+  ok("and they see yours", (await state(B)).question.partner, "Our walk by the lake");
+  ok("a streak of one day", (await state(A)).question.streak, 1);
+  const today = qA.day;
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const [ia, ib] = [(await state(A)).me.id, (await state(B)).me.id];
+  for (const id of [ia, ib]) file.prepare("INSERT INTO question_answers VALUES (?, ?, ?, 'x', ?)").run(conn, yesterday, id, Date.now());
+  ok("days in a row both answered make a streak", (await state(B)).question.streak, 2);
+  await call("/api/connection/disconnect", { token: A, body: {} });
+  ok("ending deletes the answers", file.prepare("SELECT count(*) FROM question_answers WHERE connection_id = ?").pluck().get(conn), 0);
 }
 
 // ---------------------------------------------------------------------------

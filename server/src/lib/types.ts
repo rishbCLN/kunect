@@ -32,7 +32,8 @@ export type NotificationType =
   | "trip_arrived"
   | "trip_late"
   | "trip_ended"
-  | "together";
+  | "together"
+  | "question_answered";
 
 export interface AppNotification {
   id: string;
@@ -129,6 +130,17 @@ export interface TogetherState {
   weekTimes: number;
 }
 
+/** Today's question. Your partner's answer shows only once you've answered. */
+export interface QuestionState {
+  day: string;
+  text: string;
+  mine: string | null;
+  partner: string | null;
+  partnerAnswered: boolean;
+  /** Days in a row you both answered. */
+  streak: number;
+}
+
 /** A ring on your phone (incoming), and the last one you sent (outgoing). */
 export interface RingState {
   incoming: { id: string; at: string; until: string } | null;
@@ -189,6 +201,7 @@ export interface StateResponse {
   trips: { mine: TripView | null; partner: TripView | null } | null;
   nudges: NudgeState | null;
   together: TogetherState | null;
+  question: QuestionState | null;
   /** When the server will accept your next location (null = right away). */
   nextShareAt: string | null;
   notifications: Omit<AppNotification, "userId">[];

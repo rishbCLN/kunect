@@ -53,6 +53,7 @@ import { ActionsRow, type ActionTile } from "./ActionsRow";
 import { RingOverlay } from "./RingOverlay";
 import { TripSheet } from "./TripSheet";
 import { NUDGE, NudgeBurst, NudgeSheet, TogetherBurst } from "./Nudges";
+import { QuestionCard } from "./QuestionCard";
 import { useBackgroundSharing } from "../../hooks/useBackgroundSharing";
 import { usePush } from "../../hooks/usePush";
 import { TOP_BAR_HEIGHT, TopBar } from "./TopBar";
@@ -456,6 +457,11 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
               {tiles.length > 0 && (
                 <Animated.View layout={layout()}>
                   <ActionsRow tiles={tiles} />
+                </Animated.View>
+              )}
+              {state.question && (
+                <Animated.View layout={layout()}>
+                  <QuestionCard q={state.question} partner={connection.partner.name} busy={pending === "question"} onAnswer={actions.answerQuestion} />
                 </Animated.View>
               )}
               <Animated.View layout={layout()}>

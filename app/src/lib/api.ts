@@ -10,6 +10,13 @@ const TOKEN_KEY = "kunect.session";
 const SERVER_KEY = "kunect.server";
 const DEFAULT_PORT = 3000;
 const TIMEOUT_MS = 12_000;
+const TIME_ZONE = (() => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+})();
 
 export class ApiError extends Error {
   constructor(message: string, public status: number, public data: Record<string, unknown> = {}) {
@@ -76,6 +83,8 @@ export async function api<T = unknown>(path: string, body?: unknown, method?: st
       method: method ?? (body === undefined ? "GET" : "POST"),
       headers: {
         "X-Kunect-Client": "mobile",
+        // So "today" (the daily question) turns over at your midnight.
+        "X-Kunect-Time-Zone": TIME_ZONE,
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
