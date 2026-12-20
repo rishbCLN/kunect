@@ -259,11 +259,11 @@ export function TripCard({
         {s === "quiet"
           ? mine
             ? `Kunect lost your location for a while, so ${firstName(partnerName)} was told. It's back now if this updates.`
-            : `No update from ${who}'s phone since ${trip.lastShareAt ? timeAgo(trip.lastShareAt, now) : "the trip started"}. Try calling them.`
+            : `No update from ${who}'s phone ${trip.lastShareAt ? `since it shared ${timeAgo(trip.lastShareAt, now)}` : "since the trip started"}. Try calling them.`
           : s === "told"
             ? mine
               ? `${firstName(partnerName)} got your last spot. Tap I'm fine if you're okay.`
-              : `${who} didn't answer Kunect's check. Their last spot is ${trip.lastShareAt ? timeAgo(trip.lastShareAt, now) : "not in yet"}. Call them.`
+              : `${who} didn't answer Kunect's check.${trip.lastShareAt ? ` Their last spot was shared ${timeAgo(trip.lastShareAt, now)}.` : ""} Call them.`
             : mine
               ? `${firstName(partnerName)} sees this live. You share your spot and battery every minute.`
               : `You'll be told when ${who} arrives, or if anything looks wrong.`}

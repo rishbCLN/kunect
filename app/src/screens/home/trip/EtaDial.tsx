@@ -162,5 +162,5 @@ const styles = StyleSheet.create({
   est: { position: "absolute", top: 4, width: 28, alignItems: "center" },
   estDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.brand, marginTop: 1 },
   fade: { position: "absolute", top: 0, bottom: 0, width: 44 },
-  needle: { position: "absolute", left: "50%", marginLeft: -1.5, top: 8, bottom: 6, width: 3, borderRadius: 2, backgroundColor: c.lime, shadowColor: c.lime, shadowOpacity: 0.8, shadowRadius: 6, shadowOffset: { width: 0, height: 0 } },
+  needle: { position: "absolute", left: "50%", marginLeft: -1.5, top: 24, bottom: 6, width: 3, borderRadius: 2, backgroundColor: c.lime, shadowColor: c.lime, shadowOpacity: 0.8, shadowRadius: 6, shadowOffset: { width: 0, height: 0 } },
 });

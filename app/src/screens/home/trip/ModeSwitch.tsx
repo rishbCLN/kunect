@@ -52,25 +52,30 @@ export function ModeSwitch({ value, onChange }: { value: TripMode; onChange: (m:
   return (
     <View style={styles.track} accessibilityRole="radiogroup" accessibilityLabel="How you're travelling">
       {MODES.map((m) => (
-        <PressableScale
+        // Measured on a plain wrapper: its frame is relative to the track on every platform.
+        <View
           key={m}
-          style={styles.cell}
-          scaleTo={0.94}
-          accessibilityRole="radio"
-          accessibilityState={{ checked: value === m }}
-          accessibilityLabel={MODE_LOOK[m].label}
-          onPress={() => {
-            if (m === value) return;
-            haptic.select();
-            onChange(m);
-          }}
+          style={styles.slot}
           onLayout={(e) => {
             const l = e.nativeEvent.layout;
-            setRects((all) => (all[m]?.x === l.x && all[m]?.width === l.width ? all : { ...all, [m]: l }));
+            setRects((all) => (all[m]?.x === l.x && all[m]?.y === l.y && all[m]?.width === l.width ? all : { ...all, [m]: l }));
           }}
         >
-          <ModeLabel mode={m} active={value === m} />
-        </PressableScale>
+          <PressableScale
+            style={styles.cell}
+            scaleTo={0.94}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: value === m }}
+            accessibilityLabel={MODE_LOOK[m].label}
+            onPress={() => {
+              if (m === value) return;
+              haptic.select();
+              onChange(m);
+            }}
+          >
+            <ModeLabel mode={m} active={value === m} />
+          </PressableScale>
+        </View>
       ))}
       <Animated.View pointerEvents="none" style={[styles.block, box]}>
         <Animated.View style={[StyleSheet.absoluteFill, copy]}>
@@ -90,7 +95,8 @@ export function ModeSwitch({ value, onChange }: { value: TripMode; onChange: (m:
 
 const styles = StyleSheet.create({
   track: { flexDirection: "row", padding: 4, borderRadius: radius.full, backgroundColor: c.glass, borderWidth: StyleSheet.hairlineWidth, borderColor: c.border },
-  cell: { flex: 1, height: 48, borderRadius: radius.full, alignItems: "center", justifyContent: "center" },
+  slot: { flex: 1 },
+  cell: { height: 48, borderRadius: radius.full, alignItems: "center", justifyContent: "center" },
   label: { flexDirection: "row", alignItems: "center", gap: space[2] },
   emoji: { fontSize: 20, lineHeight: 24 },
   block: { position: "absolute", borderRadius: radius.full, backgroundColor: c.lime, overflow: "hidden" },
