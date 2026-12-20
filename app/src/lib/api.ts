@@ -28,11 +28,24 @@ export function guessServer(): string {
 
 let server: string | null = null;
 let token: string | null = null;
+let resaved = false;
 
 export async function loadSaved(): Promise<{ server: string; signedIn: boolean }> {
   server = (await storage.get(SERVER_KEY)) ?? guessServer();
-  token = await storage.get(TOKEN_KEY);
+  const saved = await storage.get(TOKEN_KEY);
+  // Saved again once so a session from an older version moves to the after-first-unlock
+  // setting the background share needs (rewriting it is harmless).
+  if (saved && !resaved) {
+    resaved = true;
+    await storage.set(TOKEN_KEY, saved).catch(() => {});
+  }
+  token = saved;
   return { server, signedIn: !!token };
+}
+
+/** The session token, for the background task (which has no screen to ask). */
+export function sessionToken(): string | null {
+  return token;
 }
 
 export function currentServer(): string {

@@ -42,7 +42,8 @@ import { MapCard } from "./MapCard";
 import { NowCard } from "./NowCard";
 import { PersonPanel } from "./PersonPanel";
 import { RequestStage } from "./RequestStage";
-import { SharingSheet } from "./SharingSheet";
+import { BackgroundRow, SharingSheet } from "./SharingSheet";
+import { useBackgroundSharing } from "../../hooks/useBackgroundSharing";
 import { TOP_BAR_HEIGHT, TopBar } from "./TopBar";
 
 type HomeProps = { onSignedOut: () => void; onSignOut: () => Promise<void>; onReplayIntro: () => void };
@@ -76,6 +77,8 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
     onShared,
     extras: connection?.status === "active" ? connection.sharing.mine : null,
   });
+
+  const background = useBackgroundSharing({ connection, nextShareAt: state?.nextShareAt ?? null, setFlag: actions.setBackgroundFlag });
 
   const stage = !state ? "loading" : !connection ? "connect" : connection.status === "pending" ? "request" : "connected";
 
@@ -263,6 +266,7 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
                 onPause={actions.setPaused}
                 onDisconnect={actions.disconnect}
                 onSharing={() => setSharingOpen(true)}
+                background={background.running}
               />
               </View>
               <Animated.View layout={layout()}>
@@ -310,6 +314,18 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
               onClose={() => setSharingOpen(false)}
               connection={connection}
               pending={pending}
+              extra={
+                <BackgroundRow
+                  partner={firstName(connection.partner.name)}
+                  partnerOn={connection.sharing.partner.background}
+                  intervalMinutes={connection.intervalMinutes}
+                  support={background.support}
+                  on={background.wanted && !background.denied}
+                  denied={background.denied}
+                  onEnable={background.enable}
+                  onDisable={background.disable}
+                />
+              }
               onSet={async (key, value) => {
                 if (key === "motion" && value) await askForActivity();
                 actions.setSharing({ [key]: value });

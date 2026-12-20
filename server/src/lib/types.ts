@@ -71,6 +71,8 @@ export type Motion = Activity | "moving";
 export interface SignalSettings {
   battery: boolean;
   motion: boolean;
+  /** This person's phone also shares while Kunect is closed (with the phone's own indicator). */
+  background: boolean;
 }
 
 /** What a person's latest share says about them, limited to what they chose to share. */

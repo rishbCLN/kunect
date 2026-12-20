@@ -485,8 +485,12 @@ function checkQuietPartners(d: Db, c: ConnectionRow) {
     const since = Math.max(latestPoint(d, c.id, m.user_id)?.recorded_at ?? 0, c.sharing_since ?? 0);
     if (!since || now() - since < limitMs) continue;
     const mins = Math.round((now() - since) / 60_000);
-    notify(d, partnerOf(c, m.user_id), "quiet", `No location update from ${nameOf(d, m.user_id)} for ${mins} minutes. Their Kunect app may be closed or offline.`);
-    notify(d, m.user_id, "quiet", `Your location hasn't been shared for ${mins} minutes. Keep Kunect open so sharing continues, or pause it if you'd like a break.`);
+    // A phone that shares in the background didn't go quiet because the app was closed.
+    const bg = memberRow(d, c.id, m.user_id).share_background === 1;
+    notify(d, partnerOf(c, m.user_id), "quiet", `No location update from ${nameOf(d, m.user_id)} for ${mins} minutes. ${bg ? "Their phone may be off or without signal." : "Their Kunect app may be closed or offline."}`);
+    notify(d, m.user_id, "quiet", bg
+      ? `Your location hasn't been shared for ${mins} minutes. Check that Kunect still has "Always" location access, or pause it if you'd like a break.`
+      : `Your location hasn't been shared for ${mins} minutes. Keep Kunect open so sharing continues, or pause it if you'd like a break.`);
     d.prepare("UPDATE connection_members SET quiet_alert_sent = 1 WHERE connection_id = ? AND user_id = ?").run(c.id, m.user_id);
   }
 }

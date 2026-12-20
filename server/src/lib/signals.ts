@@ -22,25 +22,31 @@ const DERIVE_SPEED_WITHIN_MS = 20 * 60_000;
 export interface MemberRow {
   share_battery: number;
   share_motion: number;
+  share_background: number;
 }
 
 const SETTING_COLUMNS: Record<keyof SignalSettings, keyof MemberRow> = {
   battery: "share_battery",
   motion: "share_motion",
+  background: "share_background",
 };
 
 export function memberRow(d: Db, connectionId: string, userId: string): MemberRow {
   return (d.prepare("SELECT * FROM connection_members WHERE connection_id = ? AND user_id = ?").get(connectionId, userId) as MemberRow | undefined) ?? {
     share_battery: 0,
     share_motion: 0,
+    share_background: 0,
   };
 }
 
 export function settingsOf(row: MemberRow): SignalSettings {
-  return { battery: row.share_battery === 1, motion: row.share_motion === 1 };
+  return { battery: row.share_battery === 1, motion: row.share_motion === 1, background: row.share_background === 1 };
 }
 
-/** Turns your own signals on or off: { battery?: boolean, motion?: boolean }. */
+/**
+ * Turns your own signals on or off: { battery?, motion?, background? }, each true or false.
+ * background is set by the phone itself when it starts or stops sharing with the app closed.
+ */
 export async function updateSharing(userId: string, input: Record<string, unknown>): Promise<SignalSettings> {
   const changes: Array<[keyof MemberRow, number]> = [];
   for (const [key, column] of Object.entries(SETTING_COLUMNS) as Array<[keyof SignalSettings, keyof MemberRow]>) {

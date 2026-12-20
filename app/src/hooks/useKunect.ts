@@ -30,6 +30,8 @@ export interface KunectActions {
   signOutEverywhere: () => Promise<boolean>;
   /** Turns your own extras (battery, movement, ...) on or off. */
   setSharing: (changes: Partial<SignalSettings>) => Promise<boolean>;
+  /** Quietly records whether this phone shares with the app closed (no toast, no busy state). */
+  setBackgroundFlag: (on: boolean) => Promise<void>;
 }
 
 export interface ProfileChanges {
@@ -159,6 +161,14 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
     setSharing: (changes) => {
       const key = Object.keys(changes)[0];
       return run(`sharing:${key}`, "/api/sharing", changes);
+    },
+    setBackgroundFlag: async (on) => {
+      try {
+        await api("/api/sharing", { background: on });
+        await refresh();
+      } catch {
+        // Tried again the next time the app looks.
+      }
     },
     signOutEverywhere: async () => {
       setPending("signout-all");

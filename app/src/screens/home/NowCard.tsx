@@ -110,7 +110,7 @@ export function NowCard({
               ? paused.byMe
                 ? "You paused it, so neither of you shares a location. Only you can turn it back on."
                 : `${paused.byName} paused it, so neither of you shares a location. Only ${firstName(paused.byName)} can turn it back on.`
-              : `Both of you said yes. You each share every ${intervalLabel(connection.intervalMinutes)} while Kunect is open, never live.`}
+              : `Both of you said yes. You share every ${intervalLabel(connection.intervalMinutes)}${background ? ", even with Kunect closed" : " while Kunect is open"}, never live.`}
           </Text>
         </Animated.View>
 

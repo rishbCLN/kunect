@@ -73,7 +73,8 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
 {
   const { A, B, conn, ids } = await pair("Sig", "Nal");
   const sA = await state(A);
-  ok("signals start off for both", sA.connection.sharing, { mine: { battery: false, motion: false }, partner: { battery: false, motion: false } });
+  const off = { battery: false, motion: false, background: false };
+  ok("signals start off for both", sA.connection.sharing, { mine: off, partner: off });
   ok("a garbled switch is refused", await status("/api/sharing", { token: A, body: { battery: "yes" } }), 400);
   ok("an empty change is refused", await status("/api/sharing", { token: A, body: {} }), 400);
   ok("switches need a connection", await status("/api/sharing", { token: await signup("Solo"), body: { battery: true } }), 409);
@@ -83,8 +84,8 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
   ok("nor stored", file.prepare("SELECT battery_pct, speed_mps FROM locations WHERE user_id = ?").get(ids.A), { battery_pct: null, speed_mps: null });
 
   const on = await call("/api/sharing", { token: A, body: { battery: true, motion: true } });
-  ok("turn battery and movement on", [on.status, on.body.sharing], [200, { battery: true, motion: true }]);
-  ok("the partner sees what you share", (await state(B)).connection.sharing.partner, { battery: true, motion: true });
+  ok("turn battery and movement on", [on.status, on.body.sharing], [200, { battery: true, motion: true, background: false }]);
+  ok("the partner sees what you share", (await state(B)).connection.sharing.partner, { battery: true, motion: true, background: false });
   age(conn, ids.A, 15 * MIN);
   await share(A, { lat: 12.97, lng: 77.59, speed: 12.34, battery: { level: 0.64, charging: true } });
   const pB = (await state(B)).partnerSignals;
@@ -129,6 +130,14 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
   ok("battery off: partner stops seeing it", (await state(B)).partnerSignals.battery, null);
   ok("and it's gone from the stored shares", file.prepare("SELECT count(*) FROM locations WHERE user_id = ? AND battery_pct IS NOT NULL").pluck().get(ids.A), 0);
   ok("movement stays on", (await state(B)).partnerSignals.motion !== null, true);
+
+  // Sharing with the app closed is set by the phone and shown to the partner.
+  ok("the phone says it shares in the background", (await call("/api/sharing", { token: A, body: { background: true } })).body.sharing.background, true);
+  ok("the partner can see that", (await state(B)).connection.sharing.partner.background, true);
+  file.prepare("UPDATE locations SET recorded_at = recorded_at - ? WHERE connection_id = ?").run(60 * MIN, conn);
+  file.prepare("UPDATE connections SET sharing_since = sharing_since - ? WHERE id = ?").run(60 * MIN, conn);
+  const quiet = (await state(B)).notifications.find((x) => x.type === "quiet" && x.message.includes("Sig"));
+  ok("a quiet alert about a background sharer doesn't blame a closed app", quiet?.message.includes("phone may be off"), true);
 
   // Pausing hides everything about the partner.
   await call("/api/connection/pause", { token: B, body: { paused: true } });

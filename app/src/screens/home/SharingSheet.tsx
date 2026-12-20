@@ -1,8 +1,10 @@
 // "What you share": every signal that leaves your phone, each with its own switch, next to
 // whether your partner shares theirs. Everything here is about you, and only you can switch it.
 // The list of what Kunect never shares sits at the bottom, so the line is visible.
-import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { useState, type ReactNode } from "react";
+import { Linking, Platform, StyleSheet, View } from "react-native";
+import { Button } from "../../components/ui/Button";
+import type { BackgroundSupport } from "../../lib/background";
 import Animated from "react-native-reanimated";
 import { Chip } from "../../components/ui/Pieces";
 import { Sheet } from "../../components/ui/Sheet";
@@ -13,7 +15,7 @@ import { enter } from "../../lib/motion";
 import { c, firstName, radius, space } from "../../lib/theme";
 import type { ConnectionView, SignalSettings } from "../../lib/types";
 
-export type SharingKey = keyof SignalSettings;
+export type SharingKey = Exclude<keyof SignalSettings, "background">;
 
 interface RowSpec {
   key: SharingKey;
@@ -148,5 +150,102 @@ const styles = StyleSheet.create({
   body: { flex: 1, gap: space[1] },
   titleRow: { flexDirection: "row", alignItems: "baseline", gap: space[2] },
   chip: { alignSelf: "flex-start", marginTop: space[1] },
+  disclosure: { padding: space[4], borderRadius: radius.lg, backgroundColor: c.surface2, gap: space[2], marginBottom: space[3] },
+  disclosureActions: { flexDirection: "row", alignItems: "center", gap: space[2] },
+  flex: { flex: 1 },
   never: { marginTop: space[4], padding: space[4], borderRadius: radius.lg, backgroundColor: c.surface, gap: space[1] },
 });
+
+/**
+ * "When Kunect is closed". Turning it on first shows what it means, in the words Google Play asks
+ * for (its "prominent disclosure"), before the phone's own permission prompt.
+ */
+export function BackgroundRow({
+  partner,
+  partnerOn,
+  intervalMinutes,
+  support,
+  on,
+  denied,
+  onEnable,
+  onDisable,
+}: {
+  partner: string;
+  partnerOn: boolean;
+  intervalMinutes: number;
+  support: BackgroundSupport | null;
+  on: boolean;
+  denied: boolean;
+  onEnable: () => Promise<boolean>;
+  onDisable: () => void;
+}) {
+  const [explaining, setExplaining] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const always = Platform.OS === "ios" ? "Always" : "Allow all the time";
+  const body =
+    support === "expo-go"
+      ? "Expo Go can only share while Kunect is open. The Kunect app build can keep sharing when it's closed."
+      : support === "unsupported"
+        ? "This phone can't share with Kunect closed."
+        : `Keeps sharing every ${intervalLabel(intervalMinutes)} with Kunect closed. ${Platform.OS === "ios" ? "Your iPhone shows its blue location pill" : "Your phone shows a notification"} the whole time.`;
+  return (
+    <>
+      <Row
+        i={1}
+        emoji="🌙"
+        title="When Kunect is closed"
+        partner={partner}
+        partnerOn={partnerOn}
+        status={support === "expo-go" ? "needs the app build" : undefined}
+        control={
+          <Toggle
+            label="Share when Kunect is closed"
+            value={on}
+            busy={asking}
+            disabled={support !== "ok"}
+            onChange={(next) => (next ? setExplaining(true) : onDisable())}
+          />
+        }
+      >
+        {body}
+      </Row>
+      {explaining && (
+        <Animated.View entering={enter.down()} style={styles.disclosure}>
+          <Text variant="sm" weight="bold">
+            Before your phone asks
+          </Text>
+          <Text variant="sm" tone="secondary">
+            {`Kunect collects location data to share your location with ${partner} every ${intervalLabel(intervalMinutes)}, even when the app is closed or not in use. ${Platform.OS === "ios" ? "The blue pill shows" : "A notification shows"} while it runs, ${partner} sees that it's on, and pausing stops it on both phones.`}
+          </Text>
+          <Text variant="sm" tone="secondary">{`Next, choose “${always}” for Kunect.`}</Text>
+          <View style={styles.disclosureActions}>
+            <Button
+              size="sm"
+              variant="lime"
+              loading={asking}
+              onPress={async () => {
+                setAsking(true);
+                const ok = await onEnable();
+                setAsking(false);
+                if (ok) setExplaining(false);
+              }}
+            >
+              Continue
+            </Button>
+            <Button size="sm" variant="glass" disabled={asking} onPress={() => setExplaining(false)}>
+              Not now
+            </Button>
+          </View>
+          {denied && (
+            <View style={styles.disclosureActions}>
+              <Text variant="xs" tone="warning" style={styles.flex}>{`Kunect doesn't have “${always}” yet.`}</Text>
+              <Button size="sm" variant="glass" icon="settings" onPress={() => Linking.openSettings()}>
+                Settings
+              </Button>
+            </View>
+          )}
+        </Animated.View>
+      )}
+    </>
+  );
+}

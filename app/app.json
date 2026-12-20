@@ -9,8 +9,9 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Kunect shares your location with your partner at the interval you both agreed on, only while sharing is on and the app is open."
-      }
+        "NSLocationWhenInUseUsageDescription": "Kunect shares your location with your partner at the interval you both agreed on, only while sharing is on."
+      },
+      "bundleIdentifier": "com.kunect.app"
     },
     "android": {
       "adaptiveIcon": {
@@ -23,8 +24,12 @@
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
-        "ACTIVITY_RECOGNITION"
-      ]
+        "ACTIVITY_RECOGNITION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
+      ],
+      "package": "com.kunect.app"
     },
     "plugins": [
       "expo-secure-store",
@@ -32,9 +37,14 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Kunect shares your location with your partner at the interval you both agreed on, only while sharing is on and the app is open.",
+          "locationWhenInUsePermission": "Kunect shares your location with your partner at the interval you both agreed on, only while sharing is on.",
           "motionUsagePermission": "Kunect uses motion to tell your partner whether you're walking, cycling or driving, only if you turn on Movement in What you share.",
-          "isAndroidMotionActivityEnabled": true
+          "isAndroidMotionActivityEnabled": true,
+          "locationAlwaysAndWhenInUsePermission": "With “Always”, Kunect keeps sharing your location with your partner at your agreed interval when the app is closed. You can pause or turn it off any time.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "locationAlwaysPermission": "With “Always”, Kunect keeps sharing your location with your partner at your agreed interval when the app is closed. You can pause or turn it off any time."
         }
       ]
     ],
