@@ -44,6 +44,14 @@ Ten features, one commit each, listed in README.md under "What Kunect shares, an
 - Checks as of Dec 20: server tsc, `db:check` 37/37, `check:api` 145/145, `check:features` 136/136, `next build`; app tsc and `expo export` for Android and iOS.
 - Not run on a phone or seen in a preview yet. Background sharing and pushes can only be tried in an app build after `npx eas init`.
 
+## Get there safe 2 (branch safety/get-there-safe, Dec 20)
+
+Built from the vetting doc ("Kunect women's safety features, tested end to end"): the server watch (feature 0) and Get there safe 2 (feature 1). Not built: the trusted circle, live link, SOS 2 shortcuts, nearest help and fake call.
+
+- Server: `src/lib/watch.ts` checks every open trip and SOS every 30 seconds, started from `src/instrumentation.ts`. Rules in `src/lib/tripRules.ts`; `trips.ts` asks her first and alerts her partner on no answer, Help, a quiet phone or low battery. Migration 0014.
+- App: `screens/home/TripSheet.tsx` (planner), `screens/home/trip/` (ModeSwitch, PlateField, EtaDial, PinPicker, TripCard, CheckOverlay), `hooks/useTripAnswers.ts` (the buttons on the push), `lib/trip.ts`. A trip runs its own location session with "While using" permission (`useBackgroundSharing`).
+- Checks: server tsc, `npm test` 30/30, `db:check` 42/42, `check:api` 145/145, `check:features` 153/153, `next build`; app tsc, `expo export` for Android and iOS. The planner, trip cards and "Everything okay?" were checked in a phone-size web preview (`kunect-preview/get-there-safe-screens.png` in the project files). The pin map, Face ID, notification buttons and the trip's location session need a phone; the last three need an app build.
+
 ## Left to do
 
 1. Check the sheet drag on a phone or in the preview (the sheet's title renders as an `h1` on web).
