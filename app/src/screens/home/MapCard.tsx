@@ -24,7 +24,8 @@ import { IconButton } from "../../components/ui/IconButton";
 import { Text } from "../../components/ui/Text";
 import { distanceMeters, formatDistance, timeAgo } from "../../lib/format";
 import { c, firstName, radius, space, VIBE, vibeOf } from "../../lib/theme";
-import type { ConnectionView, Persona, SharedLocation } from "../../lib/types";
+import { PressableScale } from "../../components/ui/PressableScale";
+import type { ConnectionView, Persona, PlaceView, SharedLocation } from "../../lib/types";
 
 interface Point {
   key: "me" | "partner";
@@ -74,7 +75,23 @@ function Pin({ person, partner }: { person: Persona; partner: boolean }) {
   );
 }
 
-export function MapCard({ connection, me, myLatest, partnerLatest, now }: { connection: ConnectionView; me: Persona; myLatest: SharedLocation | null; partnerLatest: SharedLocation | null; now: number }) {
+export function MapCard({
+  connection,
+  me,
+  myLatest,
+  partnerLatest,
+  now,
+  places,
+  onPlaces,
+}: {
+  connection: ConnectionView;
+  me: Persona;
+  myLatest: SharedLocation | null;
+  partnerLatest: SharedLocation | null;
+  now: number;
+  places: PlaceView[];
+  onPlaces: () => void;
+}) {
   const map = useRef<MapView>(null);
   const partner = connection.partner;
   const points = useMemo<Point[]>(() => {
@@ -142,6 +159,23 @@ export function MapCard({ connection, me, myLatest, partnerLatest, now }: { conn
               <Pin person={p.person} partner={p.key === "partner"} />
             </Marker>
           ))}
+          {places.map((pl) => (
+            <Circle
+              key={`place-${pl.id}`}
+              center={{ latitude: pl.lat, longitude: pl.lng }}
+              radius={pl.radius}
+              strokeColor="rgba(200,255,77,0.55)"
+              fillColor="rgba(200,255,77,0.08)"
+              strokeWidth={1}
+            />
+          ))}
+          {places.map((pl) => (
+            <Marker key={`placepin-${pl.id}`} coordinate={{ latitude: pl.lat, longitude: pl.lng }} title={pl.name} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={false}>
+              <View style={styles.placePin}>
+                <Text style={styles.placeEmoji}>{pl.emoji ?? "📍"}</Text>
+              </View>
+            </Marker>
+          ))}
           {points.map((p) =>
             p.loc.accuracy != null && p.loc.accuracy < 2000 ? (
               <Circle
@@ -194,6 +228,13 @@ export function MapCard({ connection, me, myLatest, partnerLatest, now }: { conn
           </RollingText>
         </Animated.View>
       )}
+
+      <PressableScale accessibilityRole="button" accessibilityLabel={`Your places: ${places.length}`} onPress={onPlaces} style={styles.placesBtn}>
+        <Text variant="sm">🏡</Text>
+        <Text variant="sm" weight="bold">
+          {places.length ? `Places · ${places.length}` : "Add places"}
+        </Text>
+      </PressableScale>
 
       <Fog on={!!connection.paused} />
     </View>
@@ -280,6 +321,9 @@ const styles = StyleSheet.create({
   overlay: { position: "absolute", top: space[4], left: space[4], right: space[4], flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   chip: { ...glass, flexDirection: "row", alignItems: "center", gap: space[2], paddingVertical: 6, paddingLeft: 6, paddingRight: space[4], borderRadius: radius.full },
   distance: { ...glass, position: "absolute", left: space[4], bottom: space[4], flexDirection: "row", alignItems: "center", gap: space[2], paddingVertical: space[2], paddingHorizontal: space[4], borderRadius: radius.full },
+  placesBtn: { ...glass, position: "absolute", right: space[4], bottom: space[4], flexDirection: "row", alignItems: "center", gap: space[2], paddingVertical: space[2], paddingHorizontal: space[4], borderRadius: radius.full },
+  placePin: { width: 30, height: 30, borderRadius: 15, backgroundColor: "rgba(10,9,14,0.85)", borderWidth: 1.5, borderColor: "#C8FF4D", alignItems: "center", justifyContent: "center" },
+  placeEmoji: { fontSize: 15, lineHeight: 19 },
   pausedVeil: { backgroundColor: "rgba(10,9,14,0.45)", alignItems: "center", justifyContent: "center", padding: space[8] },
   veilText: { alignItems: "center", gap: space[1] },
   ping: { position: "absolute", top: 0, left: 0, width: 24, height: 24, borderRadius: 12, borderWidth: 2 },

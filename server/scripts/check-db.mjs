@@ -66,13 +66,29 @@ const kept = db.prepare("SELECT count(*) FROM locations WHERE connection_id = 'a
 check(`only the newest 20 points are kept (found ${kept})`, () => { if (kept !== 20) throw new Error(String(kept)); }, { rejects: false });
 const counted = db.prepare("SELECT share_count FROM connection_members WHERE connection_id = 'ab' AND user_id = 'a'").pluck().get();
 check(`every accepted share is counted, even after old points are deleted (counted ${counted})`, () => { if (counted < 30) throw new Error(String(counted)); }, { rejects: false });
+check("a share can't carry a battery reading unless its sender shares their battery", () =>
+  db.prepare("INSERT INTO locations (connection_id, user_id, lat, lng, recorded_at, battery_pct) VALUES ('ab', 'b', 1, 1, ?, 50)").run(t + 100), { rejects: true });
+check("nor a speed unless they share movement", () =>
+  db.prepare("INSERT INTO locations (connection_id, user_id, lat, lng, recorded_at, speed_mps) VALUES ('ab', 'b', 1, 1, ?, 3)").run(t + 100), { rejects: true });
+db.prepare("UPDATE connection_members SET share_battery = 1 WHERE connection_id = 'ab' AND user_id = 'b'").run();
+check("once they share it, it's kept", () =>
+  db.prepare("INSERT INTO locations (connection_id, user_id, lat, lng, recorded_at, battery_pct, charging) VALUES ('ab', 'b', 1, 1, ?, 50, 1)").run(t + 100), { rejects: false });
+db.prepare("UPDATE connection_members SET share_battery = 0 WHERE connection_id = 'ab' AND user_id = 'b'").run();
+const batteryLeft = db.prepare("SELECT count(*) FROM locations WHERE user_id = 'b' AND battery_pct IS NOT NULL").pluck().get();
+check(`switching battery off clears it from stored shares (left ${batteryLeft})`, () => { if (batteryLeft !== 0) throw new Error(String(batteryLeft)); }, { rejects: false });
+check("alerts must be of a known kind", () => db.prepare("INSERT INTO notifications (id, user_id, type, message, created_at) VALUES ('nx', 'a', 'made_up', 'm', ?)").run(t), { rejects: true });
 check("a profile vibe must be one of the set", () => db.prepare("UPDATE users SET vibe = 'plaid' WHERE id = 'b'").run(), { rejects: true });
 check("a status line is at most 40 characters", () => db.prepare("UPDATE users SET mood = ? WHERE id = 'b'").run("x".repeat(41)), { rejects: true });
 
+check("someone outside the connection can't add a place to it", () =>
+  db.prepare("INSERT INTO places (id, connection_id, created_by, name, lat, lng, radius_m, created_at) VALUES ('px', 'ab', 'c', 'X', 1, 1, 100, ?)").run(t), { rejects: true });
+db.prepare("INSERT INTO places (id, connection_id, created_by, name, lat, lng, radius_m, created_at) VALUES ('home', 'ab', 'a', 'Home', 1, 1, 100, ?)").run(t);
+check("no presence at a place for someone who doesn't share place alerts", () =>
+  db.prepare("INSERT INTO place_presence VALUES ('home', 'b', ?)").run(t), { rejects: true });
 db.prepare("INSERT INTO interval_proposals VALUES ('ab', 'a', 30, ?)").run(t);
 check("ending a connection", () => db.prepare("UPDATE connections SET status = 'ended', ended_at = ?, ended_by = 'a', end_reason = 'disconnected' WHERE id = 'ab'").run(t), { rejects: false });
-const left = db.prepare("SELECT (SELECT count(*) FROM locations WHERE connection_id = 'ab') + (SELECT count(*) FROM interval_proposals WHERE connection_id = 'ab')").pluck().get();
-check(`ending deletes every shared location and suggestion (left ${left})`, () => { if (left !== 0) throw new Error(String(left)); }, { rejects: false });
+const left = db.prepare("SELECT (SELECT count(*) FROM locations WHERE connection_id = 'ab') + (SELECT count(*) FROM interval_proposals WHERE connection_id = 'ab') + (SELECT count(*) FROM places WHERE connection_id = 'ab')").pluck().get();
+check(`ending deletes every shared location, suggestion and place (left ${left})`, () => { if (left !== 0) throw new Error(String(left)); }, { rejects: false });
 check("an ended connection can't come back", () => activate("ab"), { rejects: true });
 check("after it ends, both are free to connect again", () => connect("bc", "b", "c"), { rejects: false });
 

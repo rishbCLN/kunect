@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "db:migrate": "node scripts/migrate.mjs",
     "db:check": "node scripts/check-db.mjs",
-    "check:api": "node scripts/check-api.mjs"
+    "check:api": "node scripts/check-api.mjs",
+    "check:features": "node scripts/check-features.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

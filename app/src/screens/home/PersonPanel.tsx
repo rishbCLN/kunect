@@ -14,9 +14,16 @@ import { Text } from "../../components/ui/Text";
 import { useNow } from "../../hooks/useNow";
 import { distanceMeters, formatDistance, intervalLabel, timeAgo } from "../../lib/format";
 import { c, firstName, space, VIBE, vibeOf } from "../../lib/theme";
-import type { ConnectionView, PublicUser, SharedLocation } from "../../lib/types";
+import { batteryEmoji, hereFor, MOTION } from "../../lib/signals";
+import type { ConnectionView, PlaceView, PublicUser, SharedLocation, Signals, TogetherState } from "../../lib/types";
 
 const BUBBLE = 76;
+const BRAND_PINK = "#FF3D8B";
+
+function togetherFor(ms: number): string {
+  const m = Math.max(1, Math.round(ms / 60_000));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 >= 10 ? ` ${m % 60} min` : ""}`;
+}
 
 function Item({ i, top, line1, line2, tone, onPress, label }: { i: number; top: ReactNode; line1: string; line2: string; tone?: "lime" | "warning" | "muted" | "brand"; onPress?: () => void; label: string }) {
   const color = tone === "lime" ? c.lime : tone === "warning" ? c.warning : tone === "brand" ? c.brand : c.text3;
@@ -66,7 +73,13 @@ export function PersonPanel({
   hasProblem,
   onInterval,
   onProfile,
+  partnerSignals,
+  places,
+  together,
 }: {
+  partnerSignals: Signals | null;
+  places: PlaceView[];
+  together: TogetherState | null;
   me: PublicUser;
   connection: ConnectionView;
   myLatest: SharedLocation | null;
@@ -87,6 +100,7 @@ export function PersonPanel({
   const remaining = nextShareAt ? Math.max(0, new Date(nextShareAt).getTime() - now) : 0;
   const mins = Math.ceil(remaining / 60_000);
   const still = !!paused || (hasProblem && !locating);
+  const partnerAt = places.find((x) => x.hereSince.partner) ?? null;
   const distance = myLatest && partnerLatest ? formatDistance(distanceMeters(myLatest, partnerLatest)) : null;
 
   let ringText: string;
@@ -144,8 +158,70 @@ export function PersonPanel({
           tone={p.mood ? "brand" : "muted"}
           label={`${p.name}${p.mood ? `, status: ${p.mood}` : ""}`}
         />
+        {together && (together.since || together.weekMinutes > 0) && (
+          <Item
+            i={2}
+            top={
+              <Bubble colors={[BRAND_PINK, "#9B6BFF"]}>
+                <Text style={styles.motion}>{together.since ? "💞" : "🫶"}</Text>
+              </Bubble>
+            }
+            line1={together.since ? "together" : "this week"}
+            line2={together.since ? `for ${togetherFor(now - new Date(together.since).getTime())}` : `${togetherFor(together.weekMinutes * 60_000)} together`}
+            tone={together.since ? "brand" : "muted"}
+            label={together.since ? `You're together now` : `${togetherFor(together.weekMinutes * 60_000)} together this week`}
+          />
+        )}
+        {partnerAt && (
+          <Item
+            i={2}
+            top={
+              <Bubble colors={[c.lime, "#2BD67B"]}>
+                <Text style={styles.motion}>{partnerAt.emoji ?? "📍"}</Text>
+              </Bubble>
+            }
+            line1={`at ${partnerAt.name}`}
+            line2={hereFor(partnerAt.hereSince.partner, now) ?? "now"}
+            tone="lime"
+            label={`${p.name} is at ${partnerAt.name}`}
+          />
+        )}
+        {partnerSignals?.battery && (
+          <Item
+            i={2}
+            top={
+              <ProgressRing
+                size={BUBBLE}
+                stroke={6}
+                value={partnerSignals.battery.pct / 100}
+                color={partnerSignals.battery.pct <= 15 && !partnerSignals.battery.charging ? c.danger : c.lime}
+                color2={partnerSignals.battery.pct <= 15 && !partnerSignals.battery.charging ? c.warning : "#2BD67B"}
+                label={`${p.name}'s battery`}
+              >
+                <Text variant="md" weight="heavy">{`${partnerSignals.battery.pct}%`}</Text>
+              </ProgressRing>
+            }
+            line1={`${batteryEmoji(partnerSignals.battery)} battery`}
+            line2={partnerSignals.battery.charging ? "charging" : timeAgo(partnerSignals.battery.at, now)}
+            tone={partnerSignals.battery.pct <= 15 && !partnerSignals.battery.charging ? "warning" : "muted"}
+            label={`${p.name}'s battery: ${partnerSignals.battery.pct}%${partnerSignals.battery.charging ? ", charging" : ""}`}
+          />
+        )}
+        {partnerSignals?.motion && (
+          <Item
+            i={3}
+            top={
+              <Bubble colors={[pv.from, pv.to]}>
+                <Text style={styles.motion}>{MOTION[partnerSignals.motion.kind].emoji}</Text>
+              </Bubble>
+            }
+            line1={MOTION[partnerSignals.motion.kind].label}
+            line2={hereFor(partnerSignals.motion.hereSince, now) ?? timeAgo(partnerSignals.motion.at, now)}
+            label={`${p.name} is ${MOTION[partnerSignals.motion.kind].label}`}
+          />
+        )}
         <Item
-          i={2}
+          i={4}
           top={
             <ProgressRing
               key={`${nextShareAt}-${still}`}
@@ -169,7 +245,7 @@ export function PersonPanel({
           label={`Your next share: ${ringLine}`}
         />
         <Item
-          i={3}
+          i={5}
           top={
             <Bubble colors={[pv.from, pv.to]}>
               <Text weight="heavy" style={[styles.big, { color: pv.ink }]}>
@@ -187,7 +263,7 @@ export function PersonPanel({
           label={`You share every ${intervalLabel(connection.intervalMinutes)}. Tap to suggest a change.`}
         />
         <Item
-          i={4}
+          i={6}
           top={
             <Bubble>
               <Text variant="lg">📍</Text>
@@ -201,7 +277,7 @@ export function PersonPanel({
           label={distance ? `${distance} apart at the last share` : "Distance shows after you both share"}
         />
         <Item
-          i={5}
+          i={7}
           top={
             <Bubble colors={[c.accent, c.brand]}>
               <Text weight="heavy" style={[styles.big, { color: "#fff" }]}>
@@ -228,5 +304,6 @@ const styles = StyleSheet.create({
   top: { height: BUBBLE + 4, justifyContent: "center", alignItems: "center", marginBottom: space[2] },
   bubble: { width: BUBBLE, height: BUBBLE, borderRadius: BUBBLE / 2, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   round: { borderRadius: BUBBLE / 2 },
+  motion: { fontSize: 34, lineHeight: 40 },
   big: { fontSize: 28, lineHeight: 32, letterSpacing: -1.2 },
 });
