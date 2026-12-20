@@ -46,6 +46,12 @@
           "isAndroidForegroundServiceEnabled": true,
           "locationAlwaysPermission": "With “Always”, Kunect keeps sharing your location with your partner at your agreed interval when the app is closed. You can pause or turn it off any time."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#FF3D8B"
+        }
       ]
     ],
     "scheme": "kunect",

@@ -16,6 +16,22 @@ if (!process.env.KUNECT_DATA_DIR) {
 const file = new Database(path.join(path.resolve(process.env.KUNECT_DATA_DIR), "kunect.db"));
 file.pragma("busy_timeout = 5000");
 
+// A stand-in for Expo's push service: the server is started with KUNECT_PUSH_URL pointing here.
+import http from "node:http";
+const pushed = [];
+const pushServer = http.createServer((req, res) => {
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    const messages = JSON.parse(body || "[]");
+    pushed.push(...messages);
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ data: messages.map((m) => (m.to.includes("Gone") ? { status: "error", details: { error: "DeviceNotRegistered" } } : { status: "ok", id: "x" })) }));
+  });
+});
+await new Promise((r) => pushServer.listen(3999, "127.0.0.1", r));
+const settle = () => new Promise((r) => setTimeout(r, 400));
+
 let passed = 0;
 let failed = 0;
 function ok(name, got, want) {
@@ -145,6 +161,39 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
   await call("/api/connection/pause", { token: B, body: { paused: false } });
 }
 
+// ---------------------------------------------------------------------------
+// Push: alerts reach a phone with Kunect closed, only phones still signed in
+// ---------------------------------------------------------------------------
+{
+  const { A, B } = await pair("Pu", "Sh");
+  const tokB = `ExponentPushToken[pushB${tag}]`;
+  ok("a made-up token is refused", await status("/api/push", { token: B, body: { token: "hello", platform: "ios" } }), 400);
+  ok("platform is checked", await status("/api/push", { token: B, body: { token: tokB, platform: "web" } }), 400);
+  ok("register a phone for pushes", await status("/api/push", { token: B, body: { token: tokB, platform: "ios" } }), 200);
+  pushed.length = 0;
+  await call("/api/connection/pause", { token: A, body: { paused: true } });
+  await settle();
+  const p = pushed.find((m) => m.to === tokB);
+  ok("an alert is pushed to the partner's phone", [p?.channelId, p?.body.includes("paused")], ["alerts", true]);
+  ok("nothing pushed to a phone that didn't register", pushed.filter((m) => m.to !== tokB).length, 0);
+  await call("/api/connection/pause", { token: A, body: { paused: false } });
+
+  // Signing out on that phone stops its pushes.
+  await call("/api/auth/logout", { token: B, body: {} });
+  pushed.length = 0;
+  await call("/api/connection/pause", { token: A, body: { paused: true } });
+  await settle();
+  ok("signed out: no more pushes to that phone", pushed.length, 0);
+
+  // A phone the push service says is gone is forgotten.
+  const { A: C, B: D } = await pair("Go", "Ne");
+  await call("/api/push", { token: D, body: { token: `ExponentPushToken[Gone${tag}]`, platform: "android" } });
+  await call("/api/connection/pause", { token: C, body: { paused: true } });
+  await settle();
+  ok("a token the push service says is gone is deleted", file.prepare("SELECT count(*) FROM push_tokens WHERE token LIKE 'ExponentPushToken[Gone%'").pluck().get(), 0);
+}
+
 console.log(`${passed} passed, ${failed} failed`);
+pushServer.close();
 file.close();
 process.exit(failed ? 1 : 0);

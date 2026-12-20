@@ -44,6 +44,7 @@ import { PersonPanel } from "./PersonPanel";
 import { RequestStage } from "./RequestStage";
 import { BackgroundRow, SharingSheet } from "./SharingSheet";
 import { useBackgroundSharing } from "../../hooks/useBackgroundSharing";
+import { usePush } from "../../hooks/usePush";
 import { TOP_BAR_HEIGHT, TopBar } from "./TopBar";
 
 type HomeProps = { onSignedOut: () => void; onSignOut: () => Promise<void>; onReplayIntro: () => void };
@@ -79,6 +80,8 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
   });
 
   const background = useBackgroundSharing({ connection, nextShareAt: state?.nextShareAt ?? null, setFlag: actions.setBackgroundFlag });
+
+  const push = usePush({ signedIn: !!state, connected: connection?.status === "active", onPush: refresh });
 
   const stage = !state ? "loading" : !connection ? "connect" : connection.status === "pending" ? "request" : "connected";
 
@@ -236,6 +239,26 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
                 onProfile={openProfile}
                 partnerSignals={state.partnerSignals}
               />
+              {push.offer && (
+                <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
+                  <Banner
+                    emoji="🔔"
+                    title="Hear about it when Kunect is closed"
+                    action={
+                      <>
+                        <Button size="sm" variant="lime" icon="bell" loading={push.busy} onPress={push.accept}>
+                          Turn on
+                        </Button>
+                        <Button size="sm" variant="glass" disabled={push.busy} onPress={push.dismiss}>
+                          Not now
+                        </Button>
+                      </>
+                    }
+                  >
+                    {`Pauses, arrivals, a ring or an SOS from ${firstName(connection.partner.name)} reach you even when the app isn't open.`}
+                  </Banner>
+                </Animated.View>
+              )}
               {theirSuggestion && (
                 <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
                 <Banner

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { flushPush } from "./push";
 
 /** An error whose message is safe to show to the user. */
 export class ApiError extends Error {
@@ -16,6 +17,8 @@ export function route(fn: (req: Request) => Promise<unknown>) {
   return async (req: Request): Promise<Response> => {
     try {
       const data = await fn(req);
+      // Alerts this request wrote go out to phones now, without holding up the reply.
+      flushPush().catch(() => {});
       if (data instanceof Response) return data;
       return NextResponse.json(data ?? { ok: true });
     } catch (err) {

@@ -5,6 +5,7 @@
 import crypto from "crypto";
 import { iso, newId, now, type Db } from "./db";
 import { ApiError } from "./errors";
+import { queuePush } from "./push";
 import type { Activity, EndReason, NotificationType, Persona, PublicUser, SharedLocation, Vibe } from "./types";
 
 const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
@@ -101,7 +102,7 @@ export function nameOf(d: Db, id: string): string {
   return (d.prepare("SELECT name FROM users WHERE id = ?").pluck().get(id) as string | undefined) ?? "Your partner";
 }
 
-export function notify(d: Db, userId: string, type: NotificationType, message: string) {
+export function notify(d: Db, userId: string, type: NotificationType, message: string, title = "Kunect") {
   // The schema keeps only the newest 50 per person.
   d.prepare("INSERT INTO notifications (id, user_id, type, message, created_at) VALUES (?, ?, ?, ?, ?)").run(
     newId(),
@@ -110,6 +111,8 @@ export function notify(d: Db, userId: string, type: NotificationType, message: s
     message,
     now(),
   );
+  // And to their phone, if Kunect is closed there. Sent once this transaction commits.
+  queuePush(d, userId, type, title, message);
 }
 
 export function latestPoint(d: Db, connectionId: string, userId: string): LocationRow | undefined {
