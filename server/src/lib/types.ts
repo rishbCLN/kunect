@@ -113,6 +113,14 @@ export interface TripView {
   late: boolean;
 }
 
+export type NudgeKind = "thinking" | "hug" | "kiss" | "wave";
+
+/** The newest nudge your partner sent you, and how many each of you sent in the last day. */
+export interface NudgeState {
+  lastFromPartner: { id: number; kind: NudgeKind; at: string } | null;
+  day: { mine: number; partner: number };
+}
+
 /** A ring on your phone (incoming), and the last one you sent (outgoing). */
 export interface RingState {
   incoming: { id: string; at: string; until: string } | null;
@@ -171,6 +179,7 @@ export interface StateResponse {
   ring: RingState | null;
   sos: { mine: SosView | null; partner: SosView | null } | null;
   trips: { mine: TripView | null; partner: TripView | null } | null;
+  nudges: NudgeState | null;
   /** When the server will accept your next location (null = right away). */
   nextShareAt: string | null;
   notifications: Omit<AppNotification, "userId">[];

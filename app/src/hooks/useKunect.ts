@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Vibration } from "react-native";
 import { useToast } from "../components/ui/Toast";
 import { api, ApiError } from "../lib/api";
-import type { SignalSettings, StateResponse, Vibe } from "../lib/types";
+import type { NudgeKind, SignalSettings, StateResponse, Vibe } from "../lib/types";
 import { useAppActive } from "./useAppActive";
 
 const POLL_MS = 10_000;
@@ -43,6 +43,8 @@ export interface KunectActions {
   startTrip: (trip: { placeId?: string; to?: "partner"; minutes: number }) => Promise<boolean>;
   extendTrip: (minutes: number) => Promise<boolean>;
   endTrip: () => Promise<boolean>;
+  /** Sends a nudge; quick and quiet, no busy state. */
+  nudge: (kind: NudgeKind) => Promise<boolean>;
   /** Quietly records whether this phone shares with the app closed (no toast, no busy state). */
   setBackgroundFlag: (on: boolean) => Promise<void>;
 }
@@ -186,6 +188,17 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
     startTrip: (trip) => run("trip", "/api/trip", { action: "start", ...trip }, "On your way. You'll share every minute until you arrive."),
     extendTrip: (minutes) => run("trip", "/api/trip", { action: "extend", minutes }, `Added ${minutes} minutes`),
     endTrip: () => run("trip-end", "/api/trip", undefined, "Trip ended", "DELETE"),
+    nudge: async (kind) => {
+      try {
+        await api("/api/nudge", { kind });
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        await refresh();
+        return true;
+      } catch (err) {
+        toast((err as Error).message, "error");
+        return false;
+      }
+    },
     setBackgroundFlag: async (on) => {
       try {
         await api("/api/sharing", { background: on });

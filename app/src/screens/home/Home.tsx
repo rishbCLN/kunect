@@ -24,6 +24,7 @@ import { HeroProvider, useHeroes } from "../../components/motion/Hero";
 import { PullRings } from "../../components/motion/PullRings";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "../../components/ui/Button";
+import { useToast } from "../../components/ui/Toast";
 import { Banner } from "../../components/ui/Pieces";
 import { Aura } from "../../components/ui/Texture";
 import { useKunect } from "../../hooks/useKunect";
@@ -51,6 +52,7 @@ import { PlacesSheet } from "./PlacesSheet";
 import { ActionsRow, type ActionTile } from "./ActionsRow";
 import { RingOverlay } from "./RingOverlay";
 import { TripSheet } from "./TripSheet";
+import { NUDGE, NudgeBurst, NudgeSheet } from "./Nudges";
 import { useBackgroundSharing } from "../../hooks/useBackgroundSharing";
 import { usePush } from "../../hooks/usePush";
 import { TOP_BAR_HEIGHT, TopBar } from "./TopBar";
@@ -69,12 +71,14 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
   const insets = useSafeAreaInsets();
   const heroes = useHeroes();
   const { state, refresh, actions, pending, offline, clockOffset } = useKunect({ onSignedOut });
+  const toast = useToast();
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [intervalOpen, setIntervalOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [sharingOpen, setSharingOpen] = useState(false);
   const [placesOpen, setPlacesOpen] = useState(false);
   const [tripOpen, setTripOpen] = useState(false);
+  const [nudgeOpen, setNudgeOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const now = useNow(15_000) + clockOffset.current;
 
@@ -195,6 +199,7 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
       setSharingOpen(false);
       setPlacesOpen(false);
       setTripOpen(false);
+      setNudgeOpen(false);
     }
   }, [connection?.status]);
 
@@ -241,6 +246,16 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
       tone: trip ? "active" : connection.paused ? "off" : "plain",
       label: trip ? `Your trip to ${trip.to}` : `Get there safe: tell ${pn} you're on your way`,
       onPress: () => setTripOpen(true),
+    });
+    const nd = state.nudges;
+    tiles.push({
+      key: "nudge",
+      emoji: "💗",
+      title: "Send love",
+      sub: nd ? `${nd.day.mine} sent · ${nd.day.partner} from ${pn} today` : `one tap, ${pn} feels it`,
+      tone: "plain",
+      label: `Send ${pn} a nudge`,
+      onPress: () => setNudgeOpen(true),
     });
     tiles.push(
       mySos
@@ -551,6 +566,19 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
               }}
             />
           )}
+          {connection?.status === "active" && (
+            <NudgeSheet
+              open={nudgeOpen}
+              onClose={() => setNudgeOpen(false)}
+              partner={firstName(connection.partner.name)}
+              state={state.nudges}
+              onSend={(k) => {
+                actions.nudge(k);
+                toast(`${NUDGE[k].emoji} sent`, "success");
+              }}
+            />
+          )}
+          {connection?.status === "active" && <NudgeBurst last={state.nudges?.lastFromPartner ?? null} partner={firstName(connection.partner.name)} />}
           {profileOpen && (
             <Animated.View entering={profileIn} exiting={FadeOut.duration(dur.base).reduceMotion(ReduceMotion.System)} style={[StyleSheet.absoluteFill, styles.overlay]}>
               <GestureDetector gesture={swipeBack}>

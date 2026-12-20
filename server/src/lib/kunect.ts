@@ -34,6 +34,7 @@ import {
 import { afterShareForPlaces, placesFor } from "./places";
 import { ringFor } from "./ring";
 import { sosFor } from "./sos";
+import { nudgesFor } from "./nudges";
 import { afterShareForTrip, checkTrips, endTripsOnPause, openTrip, TRIP_SHARE_MS, tripsFor } from "./trips";
 import { afterShare, memberRow, readSignals, settingsOf, signalsFor, speedFor } from "./signals";
 import { ALLOWED_INTERVALS, DEFAULT_INTERVAL, VIBES, type NotificationType, type PlaceView, type RingState, type SharedLocation, type Signals, type StateResponse } from "./types";
@@ -527,6 +528,7 @@ export async function getState(userId: string): Promise<StateResponse> {
     let ring: RingState | null = null;
     let sos: StateResponse["sos"] = null;
     let trips: StateResponse["trips"] = null;
+    let nudges: StateResponse["nudges"] = null;
     let nextShareAt: string | null = null;
 
     if (c && c.status !== "ended") {
@@ -564,6 +566,7 @@ export async function getState(userId: string): Promise<StateResponse> {
         ring = ringFor(d, c, userId);
         sos = sosFor(d, c, userId);
         trips = tripsFor(d, c, userId);
+        nudges = nudgesFor(d, c, userId);
         if (!c.paused_by) {
           partnerLatest = toShared(latestPoint(d, c.id, partnerId));
           partnerSignals = signalsFor(d, c, partnerId);
@@ -590,7 +593,7 @@ export async function getState(userId: string): Promise<StateResponse> {
         .all(userId) as UserRow[]
     ).map((u) => ({ ...toPersona(u), mood: null }));
 
-    return { serverTime: iso(now()), me: toPublic(me), connection, myLatest, partnerLatest, mySignals, partnerSignals, places, ring, sos, trips, nextShareAt, notifications, unreadCount, blocked };
+    return { serverTime: iso(now()), me: toPublic(me), connection, myLatest, partnerLatest, mySignals, partnerSignals, places, ring, sos, trips, nudges, nextShareAt, notifications, unreadCount, blocked };
   });
 }
 

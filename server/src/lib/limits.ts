@@ -40,6 +40,8 @@ export const RULES = {
   ring: { max: 3, windowMs: 10 * MIN },
   /** New SOS alerts (refreshing the spot of one that's on doesn't count). */
   sos: { max: 5, windowMs: HOUR },
+  /** Nudges (thinking of you, hugs...). */
+  nudge: { max: 30, windowMs: HOUR },
   /** Wrong current password when changing it or deleting the account. */
   reauth: { max: 5, windowMs: 15 * MIN },
 } satisfies Record<string, Rule>;

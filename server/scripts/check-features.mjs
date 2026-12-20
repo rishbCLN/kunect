@@ -345,6 +345,31 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
 }
 
 // ---------------------------------------------------------------------------
+// Nudges: a tap of affection, pushed quietly, not in the alerts list
+// ---------------------------------------------------------------------------
+{
+  const { A, B, conn } = await pair("Nu", "Dge");
+  await call("/api/push", { token: B, body: { token: `ExponentPushToken[nudge${tag}]`, platform: "android" } });
+  ok("an unknown nudge is refused", await status("/api/nudge", { token: A, body: { kind: "slap" } }), 400);
+  pushed.length = 0;
+  ok("send a hug", await status("/api/nudge", { token: A, body: { kind: "hug" } }), 200);
+  await settle();
+  const np = pushed.find((m) => m.data?.kind === "nudge");
+  ok("pushed on the nudges channel", [np?.channelId, np?.body], ["nudges", "Nu sent you a hug"]);
+  const sB = await state(B);
+  ok("the partner sees the newest nudge", sB.nudges.lastFromPartner?.kind, "hug");
+  ok("it isn't added to the alerts list", sB.notifications.some((x) => x.message.includes("hug")), false);
+  await call("/api/nudge", { token: B, body: { kind: "kiss" } });
+  ok("counts for the last day", (await state(A)).nudges.day, { mine: 1, partner: 1 });
+  await call("/api/connection/pause", { token: A, body: { paused: true } });
+  ok("nudges work while paused", await status("/api/nudge", { token: B, body: { kind: "wave" } }), 200);
+  for (let i = 0; i < 28; i++) await call("/api/nudge", { token: B, body: { kind: "thinking" } });
+  ok("30 an hour, then a wait", await status("/api/nudge", { token: B, body: { kind: "thinking" } }), 429);
+  await call("/api/connection/disconnect", { token: A, body: {} });
+  ok("ending deletes them", file.prepare("SELECT count(*) FROM nudges WHERE connection_id = ?").pluck().get(conn), 0);
+}
+
+// ---------------------------------------------------------------------------
 // Push: alerts reach a phone with Kunect closed, only phones still signed in
 // ---------------------------------------------------------------------------
 {
