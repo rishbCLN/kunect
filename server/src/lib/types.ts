@@ -31,7 +31,8 @@ export type NotificationType =
   | "trip_started"
   | "trip_arrived"
   | "trip_late"
-  | "trip_ended";
+  | "trip_ended"
+  | "together";
 
 export interface AppNotification {
   id: string;
@@ -121,6 +122,13 @@ export interface NudgeState {
   day: { mine: number; partner: number };
 }
 
+/** Time together: since when, if you're together now, and the past week's total. */
+export interface TogetherState {
+  since: string | null;
+  weekMinutes: number;
+  weekTimes: number;
+}
+
 /** A ring on your phone (incoming), and the last one you sent (outgoing). */
 export interface RingState {
   incoming: { id: string; at: string; until: string } | null;
@@ -180,6 +188,7 @@ export interface StateResponse {
   sos: { mine: SosView | null; partner: SosView | null } | null;
   trips: { mine: TripView | null; partner: TripView | null } | null;
   nudges: NudgeState | null;
+  together: TogetherState | null;
   /** When the server will accept your next location (null = right away). */
   nextShareAt: string | null;
   notifications: Omit<AppNotification, "userId">[];

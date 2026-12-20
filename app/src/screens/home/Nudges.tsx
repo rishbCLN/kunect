@@ -57,11 +57,30 @@ function Floater({ emoji, i, w, h }: { emoji: string; i: number; w: number; h: n
   return <Animated.Text style={[styles.floater, style]}>{emoji}</Animated.Text>;
 }
 
+/** Emoji floating up the screen for a moment. */
+export function Burst({ burst }: { burst: { id: number | string; emoji: string } | null }) {
+  const reduced = useReducedMotion();
+  const { width, height } = useWindowDimensions();
+  const [shown, setShown] = useState<typeof burst>(null);
+  useEffect(() => {
+    if (!burst || reduced) return;
+    setShown(burst);
+    const t = setTimeout(() => setShown(null), 2800);
+    return () => clearTimeout(t);
+  }, [burst?.id]);
+  if (!shown) return null;
+  return (
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.burst]}>
+      {Array.from({ length: 10 }, (_, i) => (
+        <Floater key={`${shown.id}-${i}`} emoji={shown.emoji} i={i} w={width} h={height} />
+      ))}
+    </View>
+  );
+}
+
 /** Plays when a new nudge from your partner arrives (not for ones already there at launch). */
 export function NudgeBurst({ last, partner }: { last: NudgeState["lastFromPartner"]; partner: string }) {
   const toast = useToast();
-  const reduced = useReducedMotion();
-  const { width, height } = useWindowDimensions();
   const seen = useRef<number | null | undefined>(undefined);
   const [burst, setBurst] = useState<{ id: number; emoji: string } | null>(null);
   useEffect(() => {
@@ -75,19 +94,27 @@ export function NudgeBurst({ last, partner }: { last: NudgeState["lastFromPartne
     Vibration.vibrate(NUDGE[last.kind].pattern);
     toast(`${NUDGE[last.kind].emoji} ${partner} ${NUDGE[last.kind].heard}`, "info");
     haptic.success();
-    if (reduced) return;
     setBurst({ id: last.id, emoji: NUDGE[last.kind].emoji });
-    const t = setTimeout(() => setBurst(null), 2800);
-    return () => clearTimeout(t);
   }, [last?.id]);
-  if (!burst) return null;
-  return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.burst]}>
-      {Array.from({ length: 10 }, (_, i) => (
-        <Floater key={`${burst.id}-${i}`} emoji={burst.emoji} i={i} w={width} h={height} />
-      ))}
-    </View>
-  );
+  return <Burst burst={burst} />;
+}
+
+/** The moment your shares put you together: hearts, and a long happy buzz. */
+export function TogetherBurst({ since }: { since: string | null }) {
+  const seen = useRef<string | null | undefined>(undefined);
+  const [burst, setBurst] = useState<{ id: string; emoji: string } | null>(null);
+  useEffect(() => {
+    if (seen.current === undefined) {
+      seen.current = since;
+      return;
+    }
+    if (since && since !== seen.current) {
+      Vibration.vibrate([0, 80, 60, 80, 60, 300]);
+      setBurst({ id: since, emoji: "💞" });
+    }
+    seen.current = since;
+  }, [since]);
+  return <Burst burst={burst} />;
 }
 
 const styles = StyleSheet.create({

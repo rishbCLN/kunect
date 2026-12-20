@@ -15,9 +15,15 @@ import { useNow } from "../../hooks/useNow";
 import { distanceMeters, formatDistance, intervalLabel, timeAgo } from "../../lib/format";
 import { c, firstName, space, VIBE, vibeOf } from "../../lib/theme";
 import { batteryEmoji, hereFor, MOTION } from "../../lib/signals";
-import type { ConnectionView, PlaceView, PublicUser, SharedLocation, Signals } from "../../lib/types";
+import type { ConnectionView, PlaceView, PublicUser, SharedLocation, Signals, TogetherState } from "../../lib/types";
 
 const BUBBLE = 76;
+const BRAND_PINK = "#FF3D8B";
+
+function togetherFor(ms: number): string {
+  const m = Math.max(1, Math.round(ms / 60_000));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 >= 10 ? ` ${m % 60} min` : ""}`;
+}
 
 function Item({ i, top, line1, line2, tone, onPress, label }: { i: number; top: ReactNode; line1: string; line2: string; tone?: "lime" | "warning" | "muted" | "brand"; onPress?: () => void; label: string }) {
   const color = tone === "lime" ? c.lime : tone === "warning" ? c.warning : tone === "brand" ? c.brand : c.text3;
@@ -69,9 +75,11 @@ export function PersonPanel({
   onProfile,
   partnerSignals,
   places,
+  together,
 }: {
   partnerSignals: Signals | null;
   places: PlaceView[];
+  together: TogetherState | null;
   me: PublicUser;
   connection: ConnectionView;
   myLatest: SharedLocation | null;
@@ -150,6 +158,20 @@ export function PersonPanel({
           tone={p.mood ? "brand" : "muted"}
           label={`${p.name}${p.mood ? `, status: ${p.mood}` : ""}`}
         />
+        {together && (together.since || together.weekMinutes > 0) && (
+          <Item
+            i={2}
+            top={
+              <Bubble colors={[BRAND_PINK, "#9B6BFF"]}>
+                <Text style={styles.motion}>{together.since ? "💞" : "🫶"}</Text>
+              </Bubble>
+            }
+            line1={together.since ? "together" : "this week"}
+            line2={together.since ? `for ${togetherFor(now - new Date(together.since).getTime())}` : `${togetherFor(together.weekMinutes * 60_000)} together`}
+            tone={together.since ? "brand" : "muted"}
+            label={together.since ? `You're together now` : `${togetherFor(together.weekMinutes * 60_000)} together this week`}
+          />
+        )}
         {partnerAt && (
           <Item
             i={2}

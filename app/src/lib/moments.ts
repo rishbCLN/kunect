@@ -26,5 +26,6 @@ export const MOMENT: Record<NotificationType, { emoji: string; label: string; fr
   trip_arrived: { emoji: "🏁", label: "made it", from: "#C8FF4D", to: "#2BD67B" },
   trip_late: { emoji: "⏰", label: "running late", from: "#FFC15E", to: "#FF6166" },
   trip_ended: { emoji: "🛑", label: "trip ended", from: "#3A3446", to: "#211D29" },
+  together: { emoji: "💞", label: "together", from: "#FF3D8B", to: "#9B6BFF" },
   battery_low: { emoji: "🪫", label: "low battery", from: "#FF6166", to: "#FFC15E" },
 };

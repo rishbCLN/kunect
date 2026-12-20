@@ -27,7 +27,8 @@ export type NotificationType =
   | "trip_started"
   | "trip_arrived"
   | "trip_late"
-  | "trip_ended";
+  | "trip_ended"
+  | "together";
 
 export const VIBES = ["sunset", "lagoon", "grape", "lime", "candy", "ember"] as const;
 export type Vibe = (typeof VIBES)[number];
@@ -101,6 +102,13 @@ export interface NudgeState {
   day: { mine: number; partner: number };
 }
 
+/** Time together: since when, if you're together now, and the past week's total. */
+export interface TogetherState {
+  since: string | null;
+  weekMinutes: number;
+  weekTimes: number;
+}
+
 /** A ring on your phone (incoming), and the last one you sent (outgoing). */
 export interface RingState {
   incoming: { id: string; at: string; until: string } | null;
@@ -168,6 +176,7 @@ export interface StateResponse {
   sos: { mine: SosView | null; partner: SosView | null } | null;
   trips: { mine: TripView | null; partner: TripView | null } | null;
   nudges: NudgeState | null;
+  together: TogetherState | null;
   nextShareAt: string | null;
   notifications: AlertItem[];
   /** People you blocked from sending you requests (no status line). */

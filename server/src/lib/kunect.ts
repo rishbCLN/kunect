@@ -35,6 +35,7 @@ import { afterShareForPlaces, placesFor } from "./places";
 import { ringFor } from "./ring";
 import { sosFor } from "./sos";
 import { nudgesFor } from "./nudges";
+import { afterShareForTogether, togetherFor } from "./together";
 import { afterShareForTrip, checkTrips, endTripsOnPause, openTrip, TRIP_SHARE_MS, tripsFor } from "./trips";
 import { afterShare, memberRow, readSignals, settingsOf, signalsFor, speedFor } from "./signals";
 import { ALLOWED_INTERVALS, DEFAULT_INTERVAL, VIBES, type NotificationType, type PlaceView, type RingState, type SharedLocation, type Signals, type StateResponse } from "./types";
@@ -476,6 +477,7 @@ export async function shareLocation(
     afterShare(d, c, userId, prev, sig, settings.battery);
     afterShareForPlaces(d, c, userId, point, accuracy, sentAt);
     afterShareForTrip(d, c, userId, point);
+    afterShareForTogether(d, c, userId);
     checkTrips(d, c);
     d.prepare("UPDATE connection_members SET quiet_alert_sent = 0 WHERE connection_id = ? AND user_id = ?").run(c.id, userId);
     return { sentAt: iso(sentAt), nextShareAt: iso(sentAt + c.interval_minutes * 60_000) };
@@ -529,6 +531,7 @@ export async function getState(userId: string): Promise<StateResponse> {
     let sos: StateResponse["sos"] = null;
     let trips: StateResponse["trips"] = null;
     let nudges: StateResponse["nudges"] = null;
+    let together: StateResponse["together"] = null;
     let nextShareAt: string | null = null;
 
     if (c && c.status !== "ended") {
@@ -567,6 +570,7 @@ export async function getState(userId: string): Promise<StateResponse> {
         sos = sosFor(d, c, userId);
         trips = tripsFor(d, c, userId);
         nudges = nudgesFor(d, c, userId);
+        together = togetherFor(d, c);
         if (!c.paused_by) {
           partnerLatest = toShared(latestPoint(d, c.id, partnerId));
           partnerSignals = signalsFor(d, c, partnerId);
@@ -593,7 +597,7 @@ export async function getState(userId: string): Promise<StateResponse> {
         .all(userId) as UserRow[]
     ).map((u) => ({ ...toPersona(u), mood: null }));
 
-    return { serverTime: iso(now()), me: toPublic(me), connection, myLatest, partnerLatest, mySignals, partnerSignals, places, ring, sos, trips, nudges, nextShareAt, notifications, unreadCount, blocked };
+    return { serverTime: iso(now()), me: toPublic(me), connection, myLatest, partnerLatest, mySignals, partnerSignals, places, ring, sos, trips, nudges, together, nextShareAt, notifications, unreadCount, blocked };
   });
 }
 

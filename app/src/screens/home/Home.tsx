@@ -52,7 +52,7 @@ import { PlacesSheet } from "./PlacesSheet";
 import { ActionsRow, type ActionTile } from "./ActionsRow";
 import { RingOverlay } from "./RingOverlay";
 import { TripSheet } from "./TripSheet";
-import { NUDGE, NudgeBurst, NudgeSheet } from "./Nudges";
+import { NUDGE, NudgeBurst, NudgeSheet, TogetherBurst } from "./Nudges";
 import { useBackgroundSharing } from "../../hooks/useBackgroundSharing";
 import { usePush } from "../../hooks/usePush";
 import { TOP_BAR_HEIGHT, TopBar } from "./TopBar";
@@ -338,6 +338,7 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
                 onProfile={openProfile}
                 partnerSignals={state.partnerSignals}
                 places={state.places}
+                together={state.together}
               />
               {state.sos?.partner && (
                 <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
@@ -578,6 +579,7 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
               }}
             />
           )}
+          {connection?.status === "active" && <TogetherBurst since={state.together?.since ?? null} />}
           {connection?.status === "active" && <NudgeBurst last={state.nudges?.lastFromPartner ?? null} partner={firstName(connection.partner.name)} />}
           {profileOpen && (
             <Animated.View entering={profileIn} exiting={FadeOut.duration(dur.base).reduceMotion(ReduceMotion.System)} style={[StyleSheet.absoluteFill, styles.overlay]}>

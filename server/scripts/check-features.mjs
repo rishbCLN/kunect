@@ -370,6 +370,31 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
 }
 
 // ---------------------------------------------------------------------------
+// Time together: counted from shares at the same spot, celebrated once per meeting
+// ---------------------------------------------------------------------------
+{
+  const { A, B, conn, ids } = await pair("To", "Gether");
+  await share(A, { lat: 12.97, lng: 77.59 });
+  await share(B, { lat: 12.99, lng: 77.62 });
+  ok("apart: not together", (await state(A)).together.since, null);
+  age(conn, ids.B, 15 * MIN);
+  await share(B, { lat: 12.9702, lng: 77.5901 }); // ~25 m from A
+  const tA = await state(A);
+  ok("same spot: together", typeof tA.together.since, "string");
+  ok("both celebrate the meeting", [(await lastAlert(A))?.type, (await lastAlert(B))?.type], ["together", "together"]);
+  age(conn, ids.A, 30 * MIN);
+  age(conn, ids.B, 14 * MIN);
+  file.prepare("UPDATE together_sessions SET started_at = started_at - ?, last_seen_at = last_seen_at - ? WHERE connection_id = ?").run(30 * MIN, 10 * MIN, conn);
+  await share(A, { lat: 12.9701, lng: 77.59 });
+  ok("staying together extends it, no second alert", (await state(B)).notifications.filter((x) => x.type === "together").length, 1);
+  ok("time together this week adds up", (await state(B)).together.weekMinutes >= 30, true);
+  await call("/api/connection/pause", { token: A, body: { paused: true } });
+  ok("paused: not shown as together", (await state(B)).together.since, null);
+  await call("/api/connection/disconnect", { token: A, body: {} });
+  ok("ending deletes it", file.prepare("SELECT count(*) FROM together_sessions WHERE connection_id = ?").pluck().get(conn), 0);
+}
+
+// ---------------------------------------------------------------------------
 // Push: alerts reach a phone with Kunect closed, only phones still signed in
 // ---------------------------------------------------------------------------
 {
