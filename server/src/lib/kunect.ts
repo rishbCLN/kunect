@@ -477,7 +477,7 @@ export async function shareLocation(
     );
     afterShare(d, c, userId, prev, sig, settings.battery);
     afterShareForPlaces(d, c, userId, point, accuracy, sentAt);
-    afterShareForTrip(d, c, userId, point);
+    afterShareForTrip(d, c, userId, point, sig.batteryPct);
     afterShareForTogether(d, c, userId);
     checkTrips(d, c);
     d.prepare("UPDATE connection_members SET quiet_alert_sent = 0 WHERE connection_id = ? AND user_id = ?").run(c.id, userId);

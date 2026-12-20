@@ -4,7 +4,8 @@
 //   npm run check:features -- http://host:port  (against another server)
 // Start the server first on a throwaway database, with KUNECT_DATA_DIR set, and set the same
 // KUNECT_DATA_DIR for these checks: they move clocks in the database (a share's time, a trip's
-// due time) so nothing has to wait for real minutes to pass.
+// due time) so nothing has to wait for real minutes to pass. Start the server with
+// KUNECT_WATCH_MS=1000 too, so its own trip watch runs every second instead of every 30.
 import path from "node:path";
 import Database from "better-sqlite3";
 
@@ -316,15 +317,21 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
   ok("the next share is due a minute later", new Date((await state(A)).nextShareAt) - new Date((await state(A)).myLatest.createdAt), 60_000);
   ok("the partner's shares keep their interval", (await share(B, { lat: 1, lng: 1 })).status === 200 && (await share(B, { lat: 1, lng: 1 })).status, 429);
 
-  // Late: the partner hears once, with how far they were.
+  // Late: she's asked first ("Everything okay?"); her partner hears only if she doesn't answer.
   file.prepare("UPDATE trips SET due_at = ?, created_at = ? WHERE connection_id = ?").run(Date.now() - 5 * MIN, Date.now() - 40 * MIN, conn);
-  const late = (await state(B)).notifications.find((x) => x.type === "trip_late");
-  ok("late: the partner is told, with the distance", late?.message.includes("km away"), true);
-  ok("only once", (await state(B)).notifications.filter((x) => x.type === "trip_late").length, 1);
-  ok("the traveller is nudged too", (await lastAlert(A))?.type, "trip_late");
+  ok("late: she's asked first", [(await state(A)).trips.mine.check?.reason, (await lastAlert(A))?.type], ["late", "trip_check"]);
+  ok("her partner isn't told yet", (await state(B)).notifications.some((x) => x.type === "trip_alert" || x.type === "trip_late"), false);
+  ok("her partner never sees the question", (await state(B)).trips.partner.check, null);
+  file.prepare("UPDATE trips SET check_asked_at = check_asked_at - ? WHERE connection_id = ?").run(2 * MIN + 5_000, conn);
+  const late = (await state(B)).notifications.find((x) => x.type === "trip_alert");
+  ok("no answer in 2 minutes: her partner is alerted, with the distance", late?.message.includes("km from Home"), true);
+  ok("only once", (await state(B)).notifications.filter((x) => x.type === "trip_alert").length, 1);
+  ok("she's told her partner was told", (await lastAlert(A))?.type, "trip_told");
+  ok("both see the alert on the trip", [(await state(A)).trips.mine.alert?.reason, (await state(B)).trips.partner.alert?.reason], ["late", "late"]);
   ok("add time", await status("/api/trip", { token: A, body: { action: "extend", minutes: 15 } }), 200);
   ok("odd amounts refused", await status("/api/trip", { token: A, body: { action: "extend", minutes: 7 } }), 400);
   ok("no longer late", (await state(A)).trips.mine.late, false);
+  ok("and her partner hears she's still on the way", (await lastAlert(B))?.type, "trip_fine");
   age(conn, ids.A, 70_000);
   await share(A, { lat: HOME.lat + 0.0005, lng: HOME.lng });
   ok("arriving ends the trip and tells the partner", [(await lastAlert(B))?.type, (await state(A)).trips.mine], ["trip_arrived", null]);
@@ -343,6 +350,35 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
   await call("/api/trip", { token: B, body: { action: "start", placeId: home, minutes: 20 } });
   ok("end a trip early", await status("/api/trip", { token: B, method: "DELETE" }), 200);
   ok("nothing to end", await status("/api/trip", { token: B, method: "DELETE" }), 409);
+}
+
+// ---------------------------------------------------------------------------
+// Get there safe 2: how she travels, a pin, Help, and the server's own watch
+// ---------------------------------------------------------------------------
+{
+  const { A, B, conn, ids } = await pair("Ri", "Ya");
+  ok("a plate that can't be a plate is refused", await status("/api/trip", { token: A, body: { action: "start", pin: { lat: 12.9, lng: 77.6 }, minutes: 20, mode: "cab", plate: "hello" } }), 400);
+  ok("an unknown way of travelling is refused", await status("/api/trip", { token: A, body: { action: "start", pin: { lat: 12.9, lng: 77.6 }, minutes: 20, mode: "jet" } }), 400);
+  const t = await call("/api/trip", { token: A, body: { action: "start", pin: { lat: 12.9, lng: 77.6, name: "Hostel gate" }, minutes: 20, mode: "auto", plate: "ka05mn42" } });
+  ok("a trip to a dropped pin, in an auto", t.status, 200);
+  const mine = (await state(A)).trips.mine;
+  ok("the trip keeps the tidied plate", [mine.to, mine.mode, mine.plate], ["Hostel gate", "auto", "KA 05 MN 0042"]);
+  ok("her partner is told how she travels", (await lastAlert(B))?.message.includes("in an auto, KA 05 MN 0042"), true);
+  await share(A, { lat: 12.93, lng: 77.6, battery: { level: 0.55, charging: false } });
+  ok("a trip carries her battery even with battery sharing off", (await state(B)).trips.partner.battery, 55);
+  ok("and how far she has to go", typeof (await state(B)).trips.partner.distance, "number");
+  ok("nothing to answer yet", await status("/api/trip", { token: A, body: { action: "answer", answer: "fine" } }), 409);
+  ok("a garbled answer is refused", await status("/api/trip", { token: A, body: { action: "answer", answer: "maybe" } }), 400);
+  ok("Help works any time", await status("/api/trip", { token: A, body: { action: "answer", answer: "help" } }), 200);
+  ok("her partner gets an urgent alert", (await lastAlert(B))?.type, "trip_alert");
+
+  // Her phone dies: nobody calls the server, and the watch still tells her partner.
+  const before = file.prepare("SELECT count(*) FROM notifications WHERE user_id = ? AND type = 'trip_quiet'").pluck().get(ids.B);
+  age(conn, ids.A, 5 * MIN + 10_000);
+  file.prepare("UPDATE trips SET created_at = created_at - ? WHERE connection_id = ?").run(10 * MIN, conn);
+  await new Promise((r) => setTimeout(r, 2500)); // the server under test watches every second
+  const after = file.prepare("SELECT count(*) FROM notifications WHERE user_id = ? AND type = 'trip_quiet'").pluck().get(ids.B);
+  ok("a dead phone: her partner is told by the server's own watch", [before, after], [0, 1]);
 }
 
 // ---------------------------------------------------------------------------

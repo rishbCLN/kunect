@@ -189,6 +189,7 @@ enforces the same rules again, so a bug can't quietly break one:
 | `0011_nudges.sql` | `nudges` (newest 200 per connection) |
 | `0012_together.sql` | `together_sessions` |
 | `0013_daily_question.sql` | `question_answers`, `users.time_zone` |
+| `0014_get_there_safe.sql` | Get there safe 2 on `trips`: how she travels and the plate, battery, start distance, the check waiting on her, the last alert, quiet and battery flags; `sos_alerts.quiet_notified` |
 
 Everything added in 0007 to 0013 is deleted by a trigger when the connection ends, the same way
 locations are. New alert kinds are rows in `notification_types`.

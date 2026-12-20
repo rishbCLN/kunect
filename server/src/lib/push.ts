@@ -22,8 +22,14 @@ const STALE_MS = 10 * 60_000;
 /** Android notification channels the app creates (see app/src/lib/push.ts). */
 export type PushChannel = "alerts" | "urgent" | "ring" | "nudges";
 
-const CHANNEL: Record<string, PushChannel> = { ring: "ring", sos: "urgent", trip_late: "urgent", nudge: "nudges" };
-const URGENT = new Set(["ring", "sos", "trip_late"]);
+const URGENT = new Set(["ring", "sos", "trip_late", "trip_check", "trip_alert", "trip_quiet", "sos_quiet"]);
+const CHANNEL: Record<string, PushChannel> = {
+  ring: "ring",
+  nudge: "nudges",
+  ...Object.fromEntries([...URGENT].filter((k) => k !== "ring").map((k) => [k, "urgent" as const])),
+};
+/** Kinds whose notification carries buttons (see the categories in app/src/lib/push.ts). */
+const CATEGORY: Record<string, string> = { trip_check: "trip_check" };
 
 export function queuePush(d: Db, userId: string, kind: string, title: string, body: string) {
   d.prepare("INSERT INTO push_outbox (user_id, kind, title, body, urgent, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(
@@ -96,6 +102,7 @@ async function send(): Promise<void> {
         channelId: CHANNEL[r.kind] ?? "alerts",
         priority: r.urgent ? "high" : "default",
         ...(r.urgent ? { interruptionLevel: "time-sensitive" } : {}),
+        ...(CATEGORY[r.kind] ? { categoryId: CATEGORY[r.kind] } : {}),
       });
       owners.push(to);
     }

@@ -123,6 +123,22 @@ check("deleting an account removes everything that is theirs", () => {
   if (rest !== 0) throw new Error(`${rest} rows left`);
 }, { rejects: false });
 
+// Get there safe 2 (0014): a trip's travel mode, plate and check are limited to known values.
+{
+  const conn = "trip-conn";
+  db.prepare("INSERT INTO users (id, name, email, password_hash, invite_code, created_at) VALUES ('t1', 'T', 't1@example.com', 'x', 'TTTTT1', ?), ('t2', 'U', 't2@example.com', 'x', 'TTTTT2', ?)").run(t, t);
+  connect(conn, "t1", "t2");
+  activate(conn);
+  const trip = (id, extra = "", vals = []) =>
+    db.prepare(`INSERT INTO trips (id, connection_id, user_id, dest_name, lat, lng, radius_m, created_at, due_at${extra ? `, ${extra}` : ""}) VALUES (?, ?, 't1', 'Home', 12.9, 77.6, 150, ?, ?${vals.map(() => ", ?").join("")})`).run(id, conn, t, t + 60_000, ...vals);
+  check("a trip can be by cab, with a plate", () => trip("tr1", "mode, plate", ["cab", "BR 01 AB 1234"]), { rejects: false });
+  db.prepare("UPDATE trips SET ended_at = ?, end_reason = 'cancelled' WHERE id = 'tr1'").run(t);
+  check("a trip can't be by jet", () => trip("tr2", "mode", ["jet"]), { rejects: true });
+  check("a check is late, away or stopped, nothing else", () => trip("tr3", "check_reason", ["bored"]), { rejects: true });
+  check("an alert can be for help", () => trip("tr4", "alert_reason", ["help"]), { rejects: false });
+  check("battery is a percentage", () => db.prepare("UPDATE trips SET battery_pct = 140 WHERE id = 'tr4'").run(), { rejects: true });
+}
+
 db.close();
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);

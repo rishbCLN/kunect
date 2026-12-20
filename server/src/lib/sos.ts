@@ -8,6 +8,7 @@ import { iso, newId, now, tx, type Db } from "./db";
 import { nameOf, notify, partnerOf, requireActive, type ConnectionRow } from "./core";
 import { ApiError } from "./errors";
 import { RULES, take } from "./limits";
+import { RULES as TRIP_RULES } from "./tripRules";
 import type { SosView } from "./types";
 
 const SOS_MS = 24 * 60 * 60_000;
@@ -22,6 +23,7 @@ interface SosRow {
   created_at: number;
   updated_at: number;
   resolved_at: number | null;
+  quiet_notified: number;
 }
 
 function readSpot(input: Record<string, unknown>) {
@@ -47,7 +49,7 @@ export async function sendSos(userId: string, input: Record<string, unknown>): P
   if (existing) {
     // Already on: this is the phone keeping the spot fresh. No new alert.
     tx((d) => {
-      d.prepare("UPDATE sos_alerts SET lat = coalesce(?, lat), lng = coalesce(?, lng), accuracy_m = CASE WHEN ? IS NULL THEN accuracy_m ELSE ? END, battery_pct = coalesce(?, battery_pct), updated_at = ? WHERE id = ?").run(
+      d.prepare("UPDATE sos_alerts SET lat = coalesce(?, lat), lng = coalesce(?, lng), accuracy_m = CASE WHEN ? IS NULL THEN accuracy_m ELSE ? END, battery_pct = coalesce(?, battery_pct), updated_at = ?, quiet_notified = 0 WHERE id = ?").run(
         spot?.lat ?? null,
         spot?.lng ?? null,
         spot?.lat ?? null,
@@ -87,6 +89,32 @@ export async function resolveSos(userId: string): Promise<void> {
     d.prepare("UPDATE sos_alerts SET resolved_at = ? WHERE id = ?").run(now(), s.id);
     notify(d, partnerOf(c, userId), "sos_safe", `${nameOf(d, userId)} says they're safe now.`);
   });
+}
+
+/**
+ * An SOS whose phone stopped refreshing its spot for 5 minutes: tell the partner once, with the
+ * last spot and battery, because the phone may have died or been taken. Run by the watch.
+ */
+export function checkSosQuiet(d: Db, at = now()) {
+  const quiet = d
+    .prepare(
+      `SELECT s.*, c.requester_id, c.addressee_id FROM sos_alerts s JOIN connections c ON c.id = s.connection_id
+       WHERE s.resolved_at IS NULL AND s.quiet_notified = 0 AND s.created_at > ? AND s.updated_at <= ? AND c.status = 'active'`,
+    )
+    .all(at - SOS_MS, at - TRIP_RULES.quietMs) as Array<SosRow & { requester_id: string; addressee_id: string }>;
+  for (const s of quiet) {
+    d.prepare("UPDATE sos_alerts SET quiet_notified = 1 WHERE id = ?").run(s.id);
+    const partner = s.requester_id === s.user_id ? s.addressee_id : s.requester_id;
+    const who = nameOf(d, s.user_id);
+    const mins = Math.round((at - s.updated_at) / 60_000);
+    notify(
+      d,
+      partner,
+      "sos_quiet",
+      `${who}'s SOS hasn't updated for ${mins} min. Their phone may be off or out of signal.${s.lat != null ? " Their last spot is on the map in Kunect." : ""}${s.battery_pct != null ? ` Battery was ${s.battery_pct}%.` : ""} Call them, or call 112 if you can't reach them.`,
+      `📵 ${who.split(" ")[0]}'s SOS went quiet`,
+    );
+  }
 }
 
 function view(s: SosRow | undefined): SosView | null {
