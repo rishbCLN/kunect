@@ -16,7 +16,7 @@
 //   or a flick settles in two layers instead of moving as one flat card.
 // - Reduce Motion: no trailing content and no chevron bend; it still follows the finger.
 import { BlurView } from "expo-blur";
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, {
@@ -29,6 +29,7 @@ import Animated, {
   useReducedMotion,
   useSharedValue,
   withSpring,
+  type SharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { haptic, rubber, springs } from "../../lib/motion";
@@ -54,6 +55,13 @@ function project(v: number) {
 
 const AScrollView = Animated.createAnimatedComponent(ScrollView);
 
+/**
+ * Something inside a sheet that needs every drag for itself (a map) sets this to 1 while a
+ * finger is on it, so a downward drag moves the map instead of closing the sheet.
+ */
+const DragLock = createContext<SharedValue<number> | null>(null);
+export const useSheetDragLock = () => useContext(DragLock);
+
 export function Sheet({
   open,
   onClose,
@@ -78,6 +86,7 @@ export function Sheet({
   const arm = useSharedValue(0); // the grabber's bend, sprung from `armed`
   const startY = useSharedValue(0);
   const scrollY = useSharedValue(0);
+  const dragLock = useSharedValue(0);
   const touchY = useSharedValue(0);
   const closing = useSharedValue(0); // 1 once a close has started, so it isn't started twice
 
@@ -148,6 +157,7 @@ export function Sheet({
     .onTouchesMove((e, state) => {
       const t = e.allTouches[0];
       if (!t) return;
+      if (dragLock.value) return state.fail();
       const dy = t.absoluteY - touchY.value;
       if (scrollY.value <= 0 && dy > 6) state.activate();
       else if (Math.abs(dy) > 6) state.fail();
@@ -221,7 +231,7 @@ export function Sheet({
                   contentContainerStyle={styles.body}
                   showsVerticalScrollIndicator={false}
                 >
-                  {children}
+                  <DragLock.Provider value={dragLock}>{children}</DragLock.Provider>
                 </AScrollView>
               </GestureDetector>
             </Animated.View>

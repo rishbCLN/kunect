@@ -97,6 +97,13 @@ export async function getCurrentUser(): Promise<UserRow | null> {
   return user;
 }
 
+/** The hash of this request's session, to tie a phone's push token to it. */
+export async function currentSessionHash(): Promise<string> {
+  const token = await requestToken();
+  if (!token) throw new ApiError(401, "Please sign in again.");
+  return hashToken(token);
+}
+
 /** The signed-in user's id; throws 401 when not signed in. */
 export async function requireUserId(): Promise<string> {
   const user = await getCurrentUser();

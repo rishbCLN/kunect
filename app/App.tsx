@@ -19,6 +19,7 @@ import { screenIn, screenOut } from "./src/lib/motion";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ToastProvider } from "./src/components/ui/Toast";
 import { api, loadSaved, saveToken } from "./src/lib/api";
+import { stopBackground } from "./src/lib/background";
 import { storage } from "./src/lib/storage";
 import { useTheme } from "./src/lib/theme";
 import { AuthScreen } from "./src/screens/AuthScreen";
@@ -60,6 +61,8 @@ function Root() {
   }, []);
 
   const signedOut = useCallback(async () => {
+    // Nothing keeps sharing for an account that isn't signed in on this phone.
+    await stopBackground().catch(() => {});
     await saveToken(null);
     setSignedIn(false);
   }, []);

@@ -101,7 +101,7 @@ export function PairPill({ a, b, size = 64, dim }: { a: AvatarPerson; b: AvatarP
   );
 }
 
-export type PillTone = "live" | "paused" | "waiting" | "neutral";
+export type PillTone = "live" | "paused" | "waiting" | "neutral" | "danger";
 
 /**
  * A short state label. "live" and "waiting" send out a halo, so sharing is always noticeable.
@@ -111,15 +111,15 @@ export type PillTone = "live" | "paused" | "waiting" | "neutral";
  */
 export function StatusPill({ tone, children, style }: { tone: PillTone; children: string; style?: StyleProp<ViewStyle> }) {
   const reduced = useReducedMotion();
-  const color = { live: c.lime, paused: c.warning, waiting: c.brand, neutral: c.text2 }[tone];
-  const bg = { live: c.limeSoft, paused: c.warningSoft, waiting: c.brandSoft, neutral: c.glassStrong }[tone];
+  const color = { live: c.lime, paused: c.warning, waiting: c.brand, neutral: c.text2, danger: c.danger }[tone];
+  const bg = { live: c.limeSoft, paused: c.warningSoft, waiting: c.brandSoft, neutral: c.glassStrong, danger: c.dangerSoft }[tone];
   const pulse = useSharedValue(0);
   const blend = useSharedValue(1);
   const from = useRef({ color, bg });
   const to = useRef({ color, bg });
 
   useEffect(() => {
-    if ((tone === "live" || tone === "waiting") && !reduced) pulse.value = withRepeat(withTiming(1, { duration: 1700, easing: Easing.out(Easing.quad) }), -1, false);
+    if ((tone === "live" || tone === "waiting" || tone === "danger") && !reduced) pulse.value = withRepeat(withTiming(1, { duration: 1700, easing: Easing.out(Easing.quad) }), -1, false);
     else pulse.value = 0;
   }, [tone, reduced, pulse]);
 

@@ -9,8 +9,10 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Kunect shares your location with your partner at the interval you both agreed on, only while sharing is on and the app is open."
-      }
+        "NSLocationWhenInUseUsageDescription": "Kunect shares your location with your partner at the interval you both agreed on, only while sharing is on.",
+        "NSFaceIDUsageDescription": "Kunect asks for Face ID before you end a trip early, so nobody holding your phone can stop it."
+      },
+      "bundleIdentifier": "com.kunect.app"
     },
     "android": {
       "adaptiveIcon": {
@@ -22,7 +24,16 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "ACCESS_FINE_LOCATION",
+        "ACTIVITY_RECOGNITION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
+      ],
+      "package": "com.kunect.app",
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA"
       ]
     },
     "plugins": [
@@ -31,7 +42,29 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Kunect shares your location with your partner at the interval you both agreed on, only while sharing is on and the app is open."
+          "locationWhenInUsePermission": "Kunect shares your location with your partner at the interval you both agreed on, only while sharing is on.",
+          "motionUsagePermission": "Kunect uses motion to tell your partner whether you're walking, cycling or driving, only if you turn on Movement in What you share.",
+          "isAndroidMotionActivityEnabled": true,
+          "locationAlwaysAndWhenInUsePermission": "With “Always”, Kunect keeps sharing your location with your partner at your agreed interval when the app is closed. You can pause or turn it off any time.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "locationAlwaysPermission": "With “Always”, Kunect keeps sharing your location with your partner at your agreed interval when the app is closed. You can pause or turn it off any time."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#FF3D8B",
+          "sounds": [
+            "./assets/sounds/ring.wav"
+          ]
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Kunect asks for Face ID before you end a trip early, so nobody holding your phone can stop it."
         }
       ]
     ],

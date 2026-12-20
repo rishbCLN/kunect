@@ -2,9 +2,10 @@
 // runs actions, and turns new alerts into toasts.
 import * as Haptics from "expo-haptics";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Vibration } from "react-native";
 import { useToast } from "../components/ui/Toast";
 import { api, ApiError } from "../lib/api";
-import type { StateResponse, Vibe } from "../lib/types";
+import type { NudgeKind, SignalSettings, StateResponse, TripMode, Vibe } from "../lib/types";
 import { useAppActive } from "./useAppActive";
 
 const POLL_MS = 10_000;
@@ -28,6 +29,36 @@ export interface KunectActions {
   /** Resolves null when done, or the reason it wasn't. Other phones are signed out. */
   changePassword: (current: string, next: string) => Promise<string | null>;
   signOutEverywhere: () => Promise<boolean>;
+  /** Turns your own extras (battery, movement, ...) on or off. */
+  setSharing: (changes: Partial<SignalSettings>) => Promise<boolean>;
+  addPlace: (place: { name: string; emoji: string | null; lat: number; lng: number; radius: number }) => Promise<boolean>;
+  removePlace: (id: string) => Promise<boolean>;
+  ring: () => Promise<boolean>;
+  /** "Found it" on the ringing phone, or cancel on the one that rang. */
+  stopRing: () => Promise<boolean>;
+  /** Sends an SOS (or refreshes the spot of the one that's on). */
+  sendSos: (payload: Record<string, unknown>) => Promise<boolean>;
+  /** "I'm safe": ends your SOS. */
+  resolveSos: () => Promise<boolean>;
+  startTrip: (trip: TripPlan) => Promise<boolean>;
+  /** "I'm fine" or "Help" on a trip that looks wrong. */
+  answerTrip: (answer: "fine" | "help") => Promise<boolean>;
+  extendTrip: (minutes: number) => Promise<boolean>;
+  endTrip: () => Promise<boolean>;
+  /** Sends a nudge; quick and quiet, no busy state. */
+  nudge: (kind: NudgeKind) => Promise<boolean>;
+  answerQuestion: (answer: string) => Promise<boolean>;
+  /** Quietly records whether this phone shares with the app closed (no toast, no busy state). */
+  setBackgroundFlag: (on: boolean) => Promise<void>;
+}
+
+export interface TripPlan {
+  placeId?: string;
+  to?: "partner";
+  pin?: { lat: number; lng: number; name?: string };
+  minutes: number;
+  mode: TripMode;
+  plate?: string;
 }
 
 export interface ProfileChanges {
@@ -82,8 +113,10 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
     }
     const fresh = state.notifications.filter((n) => !seen.current!.has(n.id) && !n.read).reverse();
     for (const n of state.notifications) seen.current.add(n.id);
-    for (const n of fresh) toast(n.message, n.type === "disconnected" || n.type === "quiet" ? "error" : "info");
-    if (fresh.length) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+    for (const n of fresh) toast(n.message, n.type === "disconnected" || n.type === "quiet" || n.type === "sos" ? "error" : "info");
+    // An SOS from your partner shakes the phone hard enough to notice in a pocket.
+    if (fresh.some((n) => n.type === "sos")) Vibration.vibrate([0, 400, 200, 400, 200, 800]);
+    else if (fresh.length) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
   }, [state, toast]);
 
   /** Runs one action; resolves true only when it succeeded. */
@@ -152,6 +185,41 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
         return (err as Error).message;
       } finally {
         setPending(null);
+      }
+    },
+    setSharing: (changes) => {
+      const key = Object.keys(changes)[0];
+      return run(`sharing:${key}`, "/api/sharing", changes);
+    },
+    addPlace: (place) => run("place", "/api/places", place, `Saved ${place.emoji ?? ""} ${place.name}`.replace("  ", " ")),
+    removePlace: (id) => run(`place:${id}`, "/api/places", { id }, "Place removed", "DELETE"),
+    ring: () => run("ring", "/api/ring", {}),
+    stopRing: () => run("ring-stop", "/api/ring", undefined, undefined, "DELETE"),
+    sendSos: (payload) => run("sos", "/api/sos", payload, "SOS sent"),
+    resolveSos: () => run("sos-safe", "/api/sos", undefined, "Your SOS is off", "DELETE"),
+    startTrip: (trip) => run("trip", "/api/trip", { action: "start", ...trip }, "On your way. You'll share every minute until you arrive."),
+    extendTrip: (minutes) => run("trip", "/api/trip", { action: "extend", minutes }, `Added ${minutes} minutes`),
+    endTrip: () => run("trip-end", "/api/trip", undefined, "Trip ended", "DELETE"),
+    answerTrip: (answer) =>
+      run("trip-answer", "/api/trip", { action: "answer", answer }, answer === "help" ? "Your partner has been told, with where you are" : "Glad you're okay"),
+    nudge: async (kind) => {
+      try {
+        await api("/api/nudge", { kind });
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        await refresh();
+        return true;
+      } catch (err) {
+        toast((err as Error).message, "error");
+        return false;
+      }
+    },
+    answerQuestion: (answer) => run("question", "/api/question", { answer }),
+    setBackgroundFlag: async (on) => {
+      try {
+        await api("/api/sharing", { background: on });
+        await refresh();
+      } catch {
+        // Tried again the next time the app looks.
       }
     },
     signOutEverywhere: async () => {

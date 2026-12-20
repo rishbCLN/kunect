@@ -24,11 +24,17 @@ import { HeroProvider, useHeroes } from "../../components/motion/Hero";
 import { PullRings } from "../../components/motion/PullRings";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "../../components/ui/Button";
+import { useToast } from "../../components/ui/Toast";
 import { Banner } from "../../components/ui/Pieces";
 import { Aura } from "../../components/ui/Texture";
 import { useKunect } from "../../hooks/useKunect";
 import { useLocationSharing } from "../../hooks/useLocationSharing";
 import { useNow } from "../../hooks/useNow";
+import { askForActivity } from "../../lib/signals";
+import { openInMaps, sosPayload } from "../../lib/sos";
+import { api } from "../../lib/api";
+import { distanceMeters, formatDistance, timeAgo } from "../../lib/format";
+import { useAppActive } from "../../hooks/useAppActive";
 import { intervalLabel } from "../../lib/format";
 import { dur, enter, exit, layout, profileIn, springs } from "../../lib/motion";
 import { BRAND, c, firstName, radius, space } from "../../lib/theme";
@@ -41,6 +47,19 @@ import { MapCard } from "./MapCard";
 import { NowCard } from "./NowCard";
 import { PersonPanel } from "./PersonPanel";
 import { RequestStage } from "./RequestStage";
+import { BackgroundRow, SharingSheet } from "./SharingSheet";
+import { PlacesSheet } from "./PlacesSheet";
+import { ActionsRow, type ActionTile } from "./ActionsRow";
+import { RingOverlay } from "./RingOverlay";
+import { TripSheet } from "./TripSheet";
+import { TripCard } from "./trip/TripCard";
+import { CheckOverlay } from "./trip/CheckOverlay";
+import { useTripAnswers } from "../../hooks/useTripAnswers";
+import { confirmIsHer } from "../../lib/trip";
+import { NUDGE, NudgeBurst, NudgeSheet, TogetherBurst } from "./Nudges";
+import { QuestionCard } from "./QuestionCard";
+import { useBackgroundSharing } from "../../hooks/useBackgroundSharing";
+import { usePush } from "../../hooks/usePush";
 import { TOP_BAR_HEIGHT, TopBar } from "./TopBar";
 
 type HomeProps = { onSignedOut: () => void; onSignOut: () => Promise<void>; onReplayIntro: () => void };
@@ -57,16 +76,55 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
   const insets = useSafeAreaInsets();
   const heroes = useHeroes();
   const { state, refresh, actions, pending, offline, clockOffset } = useKunect({ onSignedOut });
+  const toast = useToast();
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [intervalOpen, setIntervalOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [sharingOpen, setSharingOpen] = useState(false);
+  const [placesOpen, setPlacesOpen] = useState(false);
+  const [tripOpen, setTripOpen] = useState(false);
+  const [nudgeOpen, setNudgeOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const now = useNow(15_000) + clockOffset.current;
 
   const connection = state?.connection ?? null;
   const sharing = connection?.status === "active" && !connection.paused;
   const onShared = useCallback(() => refresh(), [refresh]);
-  const { locating, problem, retry } = useLocationSharing({ active: sharing, nextShareAt: state?.nextShareAt ?? null, clockOffset, onShared });
+  const { locating, problem, retry } = useLocationSharing({
+    active: sharing,
+    nextShareAt: state?.nextShareAt ?? null,
+    clockOffset,
+    onShared,
+    // A trip always sends battery with each share: she's told so when she starts one.
+    extras: connection?.status === "active" ? (state?.trips?.mine ? { ...connection.sharing.mine, battery: true } : connection.sharing.mine) : null,
+  });
+
+  const background = useBackgroundSharing({
+    connection,
+    nextShareAt: state?.nextShareAt ?? null,
+    tripUntil: state?.trips?.mine ? new Date(new Date(state.trips.mine.dueAt).getTime() + 6 * 3600_000).toISOString() : null,
+    trip: state?.trips?.mine ? { to: state.trips.mine.to } : null,
+    setFlag: actions.setBackgroundFlag,
+  });
+
+  // "I'm fine" / "Help" pressed on the notification itself.
+  useTripAnswers({ ready: !!state?.trips?.mine, onAnswer: (a) => actions.answerTrip(a) });
+
+  // Ending a trip early (or pausing, which ends it) asks for Face ID or the passcode first, so
+  // someone holding her phone can't quietly stop it.
+  const endTrip = useCallback(async () => {
+    if (!(await confirmIsHer("End your trip"))) return false;
+    return actions.endTrip();
+  }, [actions]);
+  const setPaused = useCallback(
+    async (paused: boolean) => {
+      if (paused && state?.trips?.mine && !(await confirmIsHer("Pausing ends your trip"))) return false;
+      return actions.setPaused(paused);
+    },
+    [actions, state?.trips?.mine],
+  );
+
+  const push = usePush({ signedIn: !!state, connected: connection?.status === "active", onPush: refresh });
 
   const stage = !state ? "loading" : !connection ? "connect" : connection.status === "pending" ? "request" : "connected";
 
@@ -160,8 +218,91 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
 
   // The interval sheet only makes sense while connected.
   useEffect(() => {
-    if (connection?.status !== "active") setIntervalOpen(false);
+    if (connection?.status !== "active") {
+      setIntervalOpen(false);
+      setSharingOpen(false);
+      setPlacesOpen(false);
+      setTripOpen(false);
+      setNudgeOpen(false);
+    }
   }, [connection?.status]);
+
+  // While your SOS is on and Kunect is open, its spot stays fresh (once a minute).
+  const appActive = useAppActive();
+  const mySos = state?.sos?.mine ?? null;
+  useEffect(() => {
+    if (!mySos || !appActive) return;
+    const id = setInterval(async () => {
+      await api("/api/sos", await sosPayload()).catch(() => {});
+    }, 60_000);
+    return () => clearInterval(id);
+  }, [mySos?.id, appActive]);
+  const [sendingSos, setSendingSos] = useState(false);
+  const sendSos = useCallback(async () => {
+    setSendingSos(true);
+    await actions.sendSos(await sosPayload());
+    setSendingSos(false);
+  }, [actions]);
+
+  // "For each other": what you can do for your partner right now.
+  const tiles: ActionTile[] = [];
+  if (connection?.status === "active" && state) {
+    const pn = firstName(connection.partner.name);
+    const out = state.ring?.outgoing;
+    const ringingNow = !!out && !out.stoppedAt && now < new Date(out.until).getTime();
+    const foundLately = !!out?.stoppedAt && now - new Date(out.stoppedAt).getTime() < 5 * 60_000;
+    tiles.push({
+      key: "ring",
+      emoji: ringingNow ? "📳" : foundLately ? "✅" : "🔔",
+      title: ringingNow ? "Ringing…" : `Ring ${pn}`,
+      sub: !connection.sharing.partner.ring ? `${pn} hasn't allowed it` : ringingNow ? "tap to stop" : foundLately ? "found it" : "to find their phone",
+      tone: ringingNow ? "active" : !connection.sharing.partner.ring ? "off" : "plain",
+      label: ringingNow ? `Stop ringing ${pn}'s phone` : `Ring ${pn}'s phone`,
+      onPress: () => (ringingNow ? actions.stopRing() : actions.ring()),
+    });
+    const trip = state.trips?.mine;
+    const tripLeft = trip ? Math.round((new Date(trip.dueAt).getTime() - now) / 60_000) : 0;
+    tiles.push({
+      key: "trip",
+      emoji: trip ? (trip.late ? "⏰" : "🧭") : "🧭",
+      title: trip ? `To ${trip.to}` : "Get there safe",
+      sub: trip ? (trip.late ? "running late · add time" : `${Math.max(1, tripLeft)} min left`) : `${pn} hears when you arrive`,
+      tone: trip ? "active" : connection.paused ? "off" : "plain",
+      label: trip ? `Your trip to ${trip.to}` : `Get there safe: tell ${pn} you're on your way`,
+      onPress: () => setTripOpen(true),
+    });
+    const nd = state.nudges;
+    tiles.push({
+      key: "nudge",
+      emoji: "💗",
+      title: "Send love",
+      sub: nd ? `${nd.day.mine} sent · ${nd.day.partner} from ${pn} today` : `one tap, ${pn} feels it`,
+      tone: "plain",
+      label: `Send ${pn} a nudge`,
+      onPress: () => setNudgeOpen(true),
+    });
+    tiles.push(
+      mySos
+        ? {
+            key: "sos",
+            emoji: "🆘",
+            title: "SOS is on",
+            sub: "tap when you're safe",
+            tone: "danger",
+            label: "Your SOS is on. Tap to say you're safe.",
+            onPress: () => actions.resolveSos(),
+          }
+        : {
+            key: "sos",
+            emoji: sendingSos ? "📡" : "🆘",
+            title: sendingSos ? "Sending…" : "SOS",
+            sub: `hold 2 s: ${pn} gets your spot`,
+            tone: "plain",
+            label: `SOS: sends ${pn} an urgent alert with where you are`,
+            hold: { ms: 2000, onDone: sendSos },
+          },
+    );
+  }
 
   const theirSuggestion = connection?.intervalProposal && !connection.intervalProposal.byMe ? connection.intervalProposal : null;
 
@@ -219,7 +360,104 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
                 hasProblem={!!problem}
                 onInterval={() => setIntervalOpen(true)}
                 onProfile={openProfile}
+                partnerSignals={state.partnerSignals}
+                places={state.places}
+                together={state.together}
               />
+              {state.sos?.partner && (
+                <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
+                  <Banner
+                    tone="danger"
+                    emoji="🆘"
+                    title={`${firstName(connection.partner.name)} sent an SOS ${timeAgo(state.sos.partner.at, now)}`}
+                    action={
+                      state.sos.partner.location ? (
+                        <Button
+                          size="sm"
+                          variant="light"
+                          icon="navigation"
+                          onPress={() => openInMaps(state.sos!.partner!.location!.lat, state.sos!.partner!.location!.lng, connection.partner.name)}
+                        >
+                          Directions
+                        </Button>
+                      ) : undefined
+                    }
+                  >
+                    {[
+                      state.sos.partner.location
+                        ? `Their spot, as of ${timeAgo(state.sos.partner.updatedAt, now)}${state.myLatest ? `: ${formatDistance(distanceMeters(state.myLatest, state.sos.partner.location))} from you` : ""}.`
+                        : "Their phone couldn't get a location.",
+                      state.sos.partner.battery != null ? `Battery ${state.sos.partner.battery}%.` : "",
+                      "Call them. If they may be in danger, call your local emergency number.",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                  </Banner>
+                </Animated.View>
+              )}
+              {state.trips?.partner && (
+                <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
+                  <TripCard
+                    trip={state.trips.partner}
+                    traveller={connection.partner}
+                    mine={false}
+                    partnerName={state.me.name}
+                    now={now}
+                    onDirections={state.partnerLatest ? () => openInMaps(state.partnerLatest!.lat, state.partnerLatest!.lng, connection.partner.name) : undefined}
+                  />
+                </Animated.View>
+              )}
+              {state.trips?.mine && (
+                <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
+                  <TripCard
+                    trip={state.trips.mine}
+                    traveller={state.me}
+                    mine
+                    partnerName={connection.partner.name}
+                    now={now}
+                    pending={pending}
+                    onExtend={actions.extendTrip}
+                    onEnd={endTrip}
+                    onFine={() => actions.answerTrip("fine")}
+                  />
+                </Animated.View>
+              )}
+              {mySos && (
+                <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
+                  <Banner
+                    tone="danger"
+                    emoji="📡"
+                    title="Your SOS is on"
+                    action={
+                      <Button size="sm" variant="lime" icon="check" loading={pending === "sos-safe"} onPress={() => actions.resolveSos()}>
+                        {"I'm safe"}
+                      </Button>
+                    }
+                  >
+                    {`${firstName(connection.partner.name)} can see where you are, updated every minute while Kunect is open. This doesn't call emergency services.`}
+                  </Banner>
+                </Animated.View>
+              )}
+              {push.offer && (
+                <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
+                  <Banner
+                    emoji="🔔"
+                    title="Hear about it when Kunect is closed"
+                    action={
+                      <>
+                        <Button size="sm" variant="lime" icon="bell" loading={push.busy} onPress={push.accept}>
+                          Turn on
+                        </Button>
+                        <Button size="sm" variant="glass" disabled={push.busy} onPress={push.dismiss}>
+                          Not now
+                        </Button>
+                      </>
+                    }
+                  >
+                    {`Pauses, arrivals, a ring or an SOS from ${firstName(connection.partner.name)} reach you even when the app isn't open.`}
+                  </Banner>
+                </Animated.View>
+              )}
               {theirSuggestion && (
                 <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
                 <Banner
@@ -247,12 +485,32 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
                 problem={problem}
                 onRetryLocation={retry}
                 pending={pending}
-                onPause={actions.setPaused}
+                onPause={setPaused}
                 onDisconnect={actions.disconnect}
+                onSharing={() => setSharingOpen(true)}
+                background={background.running}
               />
               </View>
+              {tiles.length > 0 && (
+                <Animated.View layout={layout()}>
+                  <ActionsRow tiles={tiles} />
+                </Animated.View>
+              )}
+              {state.question && (
+                <Animated.View layout={layout()}>
+                  <QuestionCard q={state.question} partner={connection.partner.name} busy={pending === "question"} onAnswer={actions.answerQuestion} />
+                </Animated.View>
+              )}
               <Animated.View layout={layout()}>
-              <MapCard connection={connection} me={state.me} myLatest={state.myLatest} partnerLatest={state.partnerLatest} now={now} />
+              <MapCard
+                connection={connection}
+                me={state.me}
+                myLatest={state.myLatest}
+                partnerLatest={state.partnerLatest}
+                now={now}
+                places={state.places}
+                onPlaces={() => setPlacesOpen(true)}
+              />
               </Animated.View>
               <Animated.View layout={layout()}>
               <ForYou
@@ -290,6 +548,86 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
               onAnswer={actions.answerInterval}
             />
           )}
+          {connection?.status === "active" && (
+            <SharingSheet
+              open={sharingOpen}
+              onClose={() => setSharingOpen(false)}
+              connection={connection}
+              pending={pending}
+              extra={
+                <BackgroundRow
+                  partner={firstName(connection.partner.name)}
+                  partnerOn={connection.sharing.partner.background}
+                  intervalMinutes={connection.intervalMinutes}
+                  support={background.support}
+                  on={background.wanted && !background.denied}
+                  denied={background.denied}
+                  onEnable={background.enable}
+                  onDisable={background.disable}
+                />
+              }
+              onSet={async (key, value) => {
+                if (key === "motion" && value) await askForActivity();
+                actions.setSharing({ [key]: value });
+              }}
+            />
+          )}
+          {connection?.status === "active" && (
+            <PlacesSheet
+              open={placesOpen}
+              onClose={() => setPlacesOpen(false)}
+              connection={connection}
+              places={state.places}
+              myLatest={state.myLatest}
+              partnerLatest={state.partnerLatest}
+              pending={pending}
+              onAdd={actions.addPlace}
+              onRemove={actions.removePlace}
+              onTurnOnAlerts={() => actions.setSharing({ places: true })}
+            />
+          )}
+          {connection?.status === "active" && (
+            <TripSheet
+              open={tripOpen}
+              onClose={() => setTripOpen(false)}
+              me={state.me}
+              connection={connection}
+              places={state.places}
+              myLatest={state.myLatest}
+              partnerLatest={state.partnerLatest}
+              trip={state.trips?.mine ?? null}
+              pending={pending}
+              now={now}
+              onStart={async (t) => {
+                const ok = await actions.startTrip(t);
+                if (ok) setTripOpen(false);
+                return ok;
+              }}
+              onExtend={actions.extendTrip}
+              onEnd={async () => {
+                if (await endTrip()) setTripOpen(false);
+              }}
+              onFine={() => actions.answerTrip("fine")}
+              onAddPlace={() => {
+                setTripOpen(false);
+                setPlacesOpen(true);
+              }}
+            />
+          )}
+          {connection?.status === "active" && (
+            <NudgeSheet
+              open={nudgeOpen}
+              onClose={() => setNudgeOpen(false)}
+              partner={firstName(connection.partner.name)}
+              state={state.nudges}
+              onSend={(k) => {
+                actions.nudge(k);
+                toast(`${NUDGE[k].emoji} sent`, "success");
+              }}
+            />
+          )}
+          {connection?.status === "active" && <TogetherBurst since={state.together?.since ?? null} />}
+          {connection?.status === "active" && <NudgeBurst last={state.nudges?.lastFromPartner ?? null} partner={firstName(connection.partner.name)} />}
           {profileOpen && (
             <Animated.View entering={profileIn} exiting={FadeOut.duration(dur.base).reduceMotion(ReduceMotion.System)} style={[StyleSheet.absoluteFill, styles.overlay]}>
               <GestureDetector gesture={swipeBack}>
@@ -309,6 +647,18 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
               </Animated.View>
               </GestureDetector>
             </Animated.View>
+          )}
+          {connection?.status === "active" && state.trips?.mine?.check && (
+            <CheckOverlay
+              trip={state.trips.mine}
+              partner={connection.partner.name}
+              busy={pending}
+              onFine={() => actions.answerTrip("fine")}
+              onHelp={() => actions.answerTrip("help")}
+            />
+          )}
+          {connection?.status === "active" && state.ring?.incoming && (
+            <RingOverlay partner={connection.partner} until={state.ring.incoming.until} busy={pending === "ring-stop"} onFound={actions.stopRing} />
           )}
         </>
       )}

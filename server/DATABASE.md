@@ -179,4 +179,19 @@ enforces the same rules again, so a bug can't quietly break one:
 | `0002_profiles_and_stats.sql` | `users.emoji`, `users.vibe`, `users.mood`, `connection_members.share_count` and its trigger |
 | `0003_auth_protections.sql` | `rate_limits`, `blocks` and its trigger, indexes for decline cooldowns and request expiry |
 
+| `0004_shared_signals.sql` | alert kinds become the `notification_types` table; battery and movement switches on `connection_members`; `battery_pct`, `charging`, `speed_mps`, `activity` on `locations`, refused unless shared and cleared when switched off |
+| `0005_background_sharing.sql` | `connection_members.share_background` |
+| `0006_push.sql` | `push_tokens` (tied to a session, so signing out stops pushes) and `push_outbox` |
+| `0007_places.sql` | `places` (10 per connection), `place_presence` (only for people who share place alerts), `share_places` |
+| `0008_ring.sql` | `rings`, `allow_ring` (a ring needs it) |
+| `0009_sos.sql` | `sos_alerts` |
+| `0010_trips.sql` | `trips` (one open per person, needs sharing on) |
+| `0011_nudges.sql` | `nudges` (newest 200 per connection) |
+| `0012_together.sql` | `together_sessions` |
+| `0013_daily_question.sql` | `question_answers`, `users.time_zone` |
+| `0014_get_there_safe.sql` | Get there safe 2 on `trips`: how she travels and the plate, battery, start distance, the check waiting on her, the last alert, quiet and battery flags; `sos_alerts.quiet_notified` |
+
+Everything added in 0007 to 0013 is deleted by a trigger when the connection ends, the same way
+locations are. New alert kinds are rows in `notification_types`.
+
 A database made with 0001 is upgraded in place the next time the server starts; nothing is lost.
