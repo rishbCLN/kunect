@@ -23,7 +23,11 @@ export type NotificationType =
   | "ring"
   | "ring_found"
   | "sos"
-  | "sos_safe";
+  | "sos_safe"
+  | "trip_started"
+  | "trip_arrived"
+  | "trip_late"
+  | "trip_ended";
 
 export const VIBES = ["sunset", "lagoon", "grape", "lime", "candy", "ember"] as const;
 export type Vibe = (typeof VIBES)[number];
@@ -74,6 +78,19 @@ export interface SosView {
   updatedAt: string;
   location: SharedLocation | null;
   battery: number | null;
+}
+
+/** A trip that's on ("Get there safe"): where to and by when. */
+export interface TripView {
+  id: string;
+  to: string;
+  emoji: string | null;
+  lat: number;
+  lng: number;
+  radius: number;
+  startedAt: string;
+  dueAt: string;
+  late: boolean;
 }
 
 /** A ring on your phone (incoming), and the last one you sent (outgoing). */
@@ -141,6 +158,7 @@ export interface StateResponse {
   places: PlaceView[];
   ring: RingState | null;
   sos: { mine: SosView | null; partner: SosView | null } | null;
+  trips: { mine: TripView | null; partner: TripView | null } | null;
   nextShareAt: string | null;
   notifications: AlertItem[];
   /** People you blocked from sending you requests (no status line). */

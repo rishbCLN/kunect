@@ -40,6 +40,9 @@ export interface KunectActions {
   sendSos: (payload: Record<string, unknown>) => Promise<boolean>;
   /** "I'm safe": ends your SOS. */
   resolveSos: () => Promise<boolean>;
+  startTrip: (trip: { placeId?: string; to?: "partner"; minutes: number }) => Promise<boolean>;
+  extendTrip: (minutes: number) => Promise<boolean>;
+  endTrip: () => Promise<boolean>;
   /** Quietly records whether this phone shares with the app closed (no toast, no busy state). */
   setBackgroundFlag: (on: boolean) => Promise<void>;
 }
@@ -180,6 +183,9 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
     stopRing: () => run("ring-stop", "/api/ring", undefined, undefined, "DELETE"),
     sendSos: (payload) => run("sos", "/api/sos", payload, "SOS sent"),
     resolveSos: () => run("sos-safe", "/api/sos", undefined, "Your SOS is off", "DELETE"),
+    startTrip: (trip) => run("trip", "/api/trip", { action: "start", ...trip }, "On your way. You'll share every minute until you arrive."),
+    extendTrip: (minutes) => run("trip", "/api/trip", { action: "extend", minutes }, `Added ${minutes} minutes`),
+    endTrip: () => run("trip-end", "/api/trip", undefined, "Trip ended", "DELETE"),
     setBackgroundFlag: async (on) => {
       try {
         await api("/api/sharing", { background: on });

@@ -27,7 +27,11 @@ export type NotificationType =
   | "ring"
   | "ring_found"
   | "sos"
-  | "sos_safe";
+  | "sos_safe"
+  | "trip_started"
+  | "trip_arrived"
+  | "trip_late"
+  | "trip_ended";
 
 export interface AppNotification {
   id: string;
@@ -96,6 +100,19 @@ export interface SosView {
   battery: number | null;
 }
 
+/** A trip that's on ("Get there safe"): where to and by when. */
+export interface TripView {
+  id: string;
+  to: string;
+  emoji: string | null;
+  lat: number;
+  lng: number;
+  radius: number;
+  startedAt: string;
+  dueAt: string;
+  late: boolean;
+}
+
 /** A ring on your phone (incoming), and the last one you sent (outgoing). */
 export interface RingState {
   incoming: { id: string; at: string; until: string } | null;
@@ -153,6 +170,7 @@ export interface StateResponse {
   places: PlaceView[];
   ring: RingState | null;
   sos: { mine: SosView | null; partner: SosView | null } | null;
+  trips: { mine: TripView | null; partner: TripView | null } | null;
   /** When the server will accept your next location (null = right away). */
   nextShareAt: string | null;
   notifications: Omit<AppNotification, "userId">[];

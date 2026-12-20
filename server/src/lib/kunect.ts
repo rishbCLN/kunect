@@ -34,6 +34,7 @@ import {
 import { afterShareForPlaces, placesFor } from "./places";
 import { ringFor } from "./ring";
 import { sosFor } from "./sos";
+import { afterShareForTrip, checkTrips, endTripsOnPause, openTrip, TRIP_SHARE_MS, tripsFor } from "./trips";
 import { afterShare, memberRow, readSignals, settingsOf, signalsFor, speedFor } from "./signals";
 import { ALLOWED_INTERVALS, DEFAULT_INTERVAL, VIBES, type NotificationType, type PlaceView, type RingState, type SharedLocation, type Signals, type StateResponse } from "./types";
 
@@ -326,6 +327,7 @@ export async function setPaused(userId: string, paused: boolean): Promise<void> 
     if (paused) {
       if (c.paused_by) throw new ApiError(409, "Sharing is already paused.");
       d.prepare("UPDATE connections SET paused_by = ?, paused_at = ? WHERE id = ?").run(userId, now(), c.id);
+      endTripsOnPause(d, c);
       notify(d, partnerId, "paused", `${myName} paused location sharing. Neither of you is sharing until they resume.`);
     } else {
       if (!c.paused_by) throw new ApiError(409, "Sharing isn't paused.");
@@ -421,7 +423,9 @@ export async function respondToInterval(userId: string, accept: boolean): Promis
 
 function nextShareTime(d: Db, c: ConnectionRow, userId: string): number | null {
   const last = latestPoint(d, c.id, userId);
-  return last ? last.recorded_at + c.interval_minutes * 60_000 : null;
+  // During your own trip you share every minute, by your choice for that trip.
+  const gap = openTrip(d, c.id, userId) ? TRIP_SHARE_MS : c.interval_minutes * 60_000;
+  return last ? last.recorded_at + gap : null;
 }
 
 export async function shareLocation(
@@ -442,7 +446,8 @@ export async function shareLocation(
     const c = requireActive(d, userId);
     if (c.paused_by) throw new ApiError(409, "Sharing is paused, so your location wasn't sent.");
     const next = nextShareTime(d, c, userId);
-    if (next && now() < next - EARLY_GRACE_MS) {
+    const grace = openTrip(d, c.id, userId) ? 10_000 : EARLY_GRACE_MS;
+    if (next && now() < next - grace) {
       throw new ApiError(429, `Kunect shares every ${c.interval_minutes} minutes, so it's too early to send again.`, { nextShareAt: iso(next) });
     }
     const sentAt = now();
@@ -469,6 +474,8 @@ export async function shareLocation(
     );
     afterShare(d, c, userId, prev, sig, settings.battery);
     afterShareForPlaces(d, c, userId, point, accuracy, sentAt);
+    afterShareForTrip(d, c, userId, point);
+    checkTrips(d, c);
     d.prepare("UPDATE connection_members SET quiet_alert_sent = 0 WHERE connection_id = ? AND user_id = ?").run(c.id, userId);
     return { sentAt: iso(sentAt), nextShareAt: iso(sentAt + c.interval_minutes * 60_000) };
   });
@@ -509,6 +516,7 @@ export async function getState(userId: string): Promise<StateResponse> {
     const me = getUser(d, userId);
     const c = openConnection(d, userId);
     if (c) checkQuietPartners(d, c);
+    if (c && c.status === "active") checkTrips(d, c);
 
     let connection: StateResponse["connection"] = null;
     let myLatest: SharedLocation | null = null;
@@ -518,6 +526,7 @@ export async function getState(userId: string): Promise<StateResponse> {
     let places: PlaceView[] = [];
     let ring: RingState | null = null;
     let sos: StateResponse["sos"] = null;
+    let trips: StateResponse["trips"] = null;
     let nextShareAt: string | null = null;
 
     if (c && c.status !== "ended") {
@@ -554,6 +563,7 @@ export async function getState(userId: string): Promise<StateResponse> {
         places = placesFor(d, c, userId);
         ring = ringFor(d, c, userId);
         sos = sosFor(d, c, userId);
+        trips = tripsFor(d, c, userId);
         if (!c.paused_by) {
           partnerLatest = toShared(latestPoint(d, c.id, partnerId));
           partnerSignals = signalsFor(d, c, partnerId);
@@ -580,7 +590,7 @@ export async function getState(userId: string): Promise<StateResponse> {
         .all(userId) as UserRow[]
     ).map((u) => ({ ...toPersona(u), mood: null }));
 
-    return { serverTime: iso(now()), me: toPublic(me), connection, myLatest, partnerLatest, mySignals, partnerSignals, places, ring, sos, nextShareAt, notifications, unreadCount, blocked };
+    return { serverTime: iso(now()), me: toPublic(me), connection, myLatest, partnerLatest, mySignals, partnerSignals, places, ring, sos, trips, nextShareAt, notifications, unreadCount, blocked };
   });
 }
 

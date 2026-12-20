@@ -50,6 +50,7 @@ import { BackgroundRow, SharingSheet } from "./SharingSheet";
 import { PlacesSheet } from "./PlacesSheet";
 import { ActionsRow, type ActionTile } from "./ActionsRow";
 import { RingOverlay } from "./RingOverlay";
+import { TripSheet } from "./TripSheet";
 import { useBackgroundSharing } from "../../hooks/useBackgroundSharing";
 import { usePush } from "../../hooks/usePush";
 import { TOP_BAR_HEIGHT, TopBar } from "./TopBar";
@@ -73,6 +74,7 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [sharingOpen, setSharingOpen] = useState(false);
   const [placesOpen, setPlacesOpen] = useState(false);
+  const [tripOpen, setTripOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const now = useNow(15_000) + clockOffset.current;
 
@@ -87,7 +89,12 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
     extras: connection?.status === "active" ? connection.sharing.mine : null,
   });
 
-  const background = useBackgroundSharing({ connection, nextShareAt: state?.nextShareAt ?? null, setFlag: actions.setBackgroundFlag });
+  const background = useBackgroundSharing({
+    connection,
+    nextShareAt: state?.nextShareAt ?? null,
+    tripUntil: state?.trips?.mine ? new Date(new Date(state.trips.mine.dueAt).getTime() + 6 * 3600_000).toISOString() : null,
+    setFlag: actions.setBackgroundFlag,
+  });
 
   const push = usePush({ signedIn: !!state, connected: connection?.status === "active", onPush: refresh });
 
@@ -187,6 +194,7 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
       setIntervalOpen(false);
       setSharingOpen(false);
       setPlacesOpen(false);
+      setTripOpen(false);
     }
   }, [connection?.status]);
 
@@ -222,6 +230,17 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
       tone: ringingNow ? "active" : !connection.sharing.partner.ring ? "off" : "plain",
       label: ringingNow ? `Stop ringing ${pn}'s phone` : `Ring ${pn}'s phone`,
       onPress: () => (ringingNow ? actions.stopRing() : actions.ring()),
+    });
+    const trip = state.trips?.mine;
+    const tripLeft = trip ? Math.round((new Date(trip.dueAt).getTime() - now) / 60_000) : 0;
+    tiles.push({
+      key: "trip",
+      emoji: trip ? (trip.late ? "⏰" : "🧭") : "🧭",
+      title: trip ? `To ${trip.to}` : "Get there safe",
+      sub: trip ? (trip.late ? "running late · add time" : `${Math.max(1, tripLeft)} min left`) : `${pn} hears when you arrive`,
+      tone: trip ? "active" : connection.paused ? "off" : "plain",
+      label: trip ? `Your trip to ${trip.to}` : `Get there safe: tell ${pn} you're on your way`,
+      onPress: () => setTripOpen(true),
     });
     tiles.push(
       mySos
@@ -333,6 +352,19 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
                     ]
                       .filter(Boolean)
                       .join(" ")}
+                  </Banner>
+                </Animated.View>
+              )}
+              {state.trips?.partner && (
+                <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
+                  <Banner
+                    tone={state.trips.partner.late ? "warning" : "info"}
+                    emoji={state.trips.partner.late ? "⏰" : "🧭"}
+                    title={`${firstName(connection.partner.name)} is on the way to ${state.trips.partner.to}`}
+                  >
+                    {state.trips.partner.late
+                      ? `They expected to be there ${Math.max(1, Math.round((now - new Date(state.trips.partner.dueAt).getTime()) / 60_000))} min ago. Their latest spot is on the map.`
+                      : `Expected in about ${Math.max(1, Math.round((new Date(state.trips.partner.dueAt).getTime() - now) / 60_000))} min. You'll be told when they arrive.`}
                   </Banner>
                 </Animated.View>
               )}
@@ -493,6 +525,30 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
               onAdd={actions.addPlace}
               onRemove={actions.removePlace}
               onTurnOnAlerts={() => actions.setSharing({ places: true })}
+            />
+          )}
+          {connection?.status === "active" && (
+            <TripSheet
+              open={tripOpen}
+              onClose={() => setTripOpen(false)}
+              connection={connection}
+              places={state.places}
+              partnerLatest={state.partnerLatest}
+              trip={state.trips?.mine ?? null}
+              pending={pending}
+              onStart={async (t) => {
+                const ok = await actions.startTrip(t);
+                if (ok) setTripOpen(false);
+                return ok;
+              }}
+              onExtend={actions.extendTrip}
+              onEnd={async () => {
+                if (await actions.endTrip()) setTripOpen(false);
+              }}
+              onAddPlace={() => {
+                setTripOpen(false);
+                setPlacesOpen(true);
+              }}
             />
           )}
           {profileOpen && (

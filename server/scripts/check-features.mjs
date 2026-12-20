@@ -294,6 +294,57 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
 }
 
 // ---------------------------------------------------------------------------
+// Get there safe: on the way, arrived, late, more time, and every minute only during the trip
+// ---------------------------------------------------------------------------
+{
+  const { A, B, conn, ids } = await pair("Tr", "Ip");
+  const HOME = { lat: 12.9716, lng: 77.5946 };
+  const home = (await call("/api/places", { token: B, body: { ...HOME, name: "Home", emoji: "🏠", radius: 200 } })).body.id;
+  ok("a trip needs a time", await status("/api/trip", { token: A, body: { action: "start", placeId: home } }), 400);
+  ok("and a destination", await status("/api/trip", { token: A, body: { action: "start", minutes: 30 } }), 400);
+  ok("to the partner needs their spot first", await status("/api/trip", { token: A, body: { action: "start", to: "partner", minutes: 30 } }), 409);
+  const t1 = await call("/api/trip", { token: A, body: { action: "start", placeId: home, minutes: 30 } });
+  ok("start a trip home", [t1.status, typeof t1.body.dueAt], [200, "string"]);
+  ok("the partner is told", (await lastAlert(B))?.type, "trip_started");
+  ok("both see the trip", [(await state(A)).trips.mine?.to, (await state(B)).trips.partner?.to], ["Home", "Home"]);
+  ok("one trip at a time", await status("/api/trip", { token: A, body: { action: "start", placeId: home, minutes: 10 } }), 409);
+
+  await share(A, { lat: 12.99, lng: 77.62 });
+  age(conn, ids.A, 70_000);
+  ok("during the trip, shares go every minute", (await share(A, { lat: 12.985, lng: 77.61 })).status, 200);
+  ok("the next share is due a minute later", new Date((await state(A)).nextShareAt) - new Date((await state(A)).myLatest.createdAt), 60_000);
+  ok("the partner's shares keep their interval", (await share(B, { lat: 1, lng: 1 })).status === 200 && (await share(B, { lat: 1, lng: 1 })).status, 429);
+
+  // Late: the partner hears once, with how far they were.
+  file.prepare("UPDATE trips SET due_at = ?, created_at = ? WHERE connection_id = ?").run(Date.now() - 5 * MIN, Date.now() - 40 * MIN, conn);
+  const late = (await state(B)).notifications.find((x) => x.type === "trip_late");
+  ok("late: the partner is told, with the distance", late?.message.includes("km away"), true);
+  ok("only once", (await state(B)).notifications.filter((x) => x.type === "trip_late").length, 1);
+  ok("the traveller is nudged too", (await lastAlert(A))?.type, "trip_late");
+  ok("add time", await status("/api/trip", { token: A, body: { action: "extend", minutes: 15 } }), 200);
+  ok("odd amounts refused", await status("/api/trip", { token: A, body: { action: "extend", minutes: 7 } }), 400);
+  ok("no longer late", (await state(A)).trips.mine.late, false);
+  age(conn, ids.A, 70_000);
+  await share(A, { lat: HOME.lat + 0.0005, lng: HOME.lng });
+  ok("arriving ends the trip and tells the partner", [(await lastAlert(B))?.type, (await state(A)).trips.mine], ["trip_arrived", null]);
+  age(conn, ids.A, 70_000);
+  ok("back to the agreed interval after", (await share(A, HOME)).status, 429);
+
+  // Pausing ends a trip.
+  age(conn, ids.A, 20 * MIN);
+  await share(A, { lat: 12.99, lng: 77.62 });
+  await call("/api/trip", { token: B, body: { action: "start", to: "partner", minutes: 20 } });
+  ok("a trip to your partner's spot", (await state(B)).trips.mine?.emoji, "💗");
+  await call("/api/connection/pause", { token: A, body: { paused: true } });
+  ok("pausing ends the trip, and says so", [(await state(B)).trips.mine, (await lastAlert(A))?.type], [null, "trip_ended"]);
+  ok("no trip while paused", await status("/api/trip", { token: B, body: { action: "start", placeId: home, minutes: 20 } }), 409);
+  await call("/api/connection/pause", { token: A, body: { paused: false } });
+  await call("/api/trip", { token: B, body: { action: "start", placeId: home, minutes: 20 } });
+  ok("end a trip early", await status("/api/trip", { token: B, method: "DELETE" }), 200);
+  ok("nothing to end", await status("/api/trip", { token: B, method: "DELETE" }), 409);
+}
+
+// ---------------------------------------------------------------------------
 // Push: alerts reach a phone with Kunect closed, only phones still signed in
 // ---------------------------------------------------------------------------
 {
