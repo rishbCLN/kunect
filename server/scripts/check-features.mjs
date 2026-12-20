@@ -263,6 +263,37 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
 }
 
 // ---------------------------------------------------------------------------
+// SOS: goes through even while paused, keeps its spot fresh, ends with "I'm safe"
+// ---------------------------------------------------------------------------
+{
+  const { A, B, conn } = await pair("So", "Os");
+  await call("/api/connection/pause", { token: B, body: { paused: true } });
+  await call("/api/push", { token: B, body: { token: `ExponentPushToken[sos${tag}]`, platform: "ios" } });
+  pushed.length = 0;
+  const s1 = await call("/api/sos", { token: A, body: { lat: 12.95, lng: 77.6, accuracy: 15, battery: { level: 0.31 } } });
+  ok("SOS goes through even while paused", [s1.status, s1.body.refreshed], [200, false]);
+  await settle();
+  const sp = pushed.find((m) => m.data?.kind === "sos");
+  ok("pushed as urgent and time sensitive", [sp?.channelId, sp?.priority, sp?.interruptionLevel, sp?.title.startsWith("🆘")], ["urgent", "high", "time-sensitive", true]);
+  const seen = (await state(B)).sos.partner;
+  ok("the partner sees where and the battery, though paused", [seen?.location?.lat, seen?.battery], [12.95, 31]);
+  ok("while normal sharing stays hidden", (await state(B)).partnerLatest, null);
+  const s2 = await call("/api/sos", { token: A, body: { lat: 12.96, lng: 77.61 } });
+  ok("sending again refreshes the spot, no second alert", [s2.body.refreshed, (await state(B)).notifications.filter((x) => x.type === "sos").length], [true, 1]);
+  ok("the refreshed spot shows", (await state(B)).sos.partner.location.lat, 12.96);
+  ok("only the sender can end it", await status("/api/sos", { token: B, method: "DELETE" }), 409);
+  ok("I'm safe", await status("/api/sos", { token: A, method: "DELETE" }), 200);
+  ok("the partner is told", [(await lastAlert(B))?.type, (await state(B)).sos.partner], ["sos_safe", null]);
+  ok("an SOS without a location still goes", (await call("/api/sos", { token: A, body: {} })).status, 200);
+  ok("and says so", (await state(B)).notifications.find((x) => x.type === "sos")?.message.includes("couldn't get a location"), true);
+  file.prepare("UPDATE sos_alerts SET created_at = created_at - ? WHERE connection_id = ?").run(25 * 60 * MIN, conn);
+  ok("an SOS ends by itself after a day", (await state(B)).sos.partner, null);
+  await call("/api/connection/disconnect", { token: B, body: {} });
+  ok("ending deletes SOS alerts", file.prepare("SELECT count(*) FROM sos_alerts WHERE connection_id = ?").pluck().get(conn), 0);
+  ok("no SOS without a connection", await status("/api/sos", { token: A, body: {} }), 409);
+}
+
+// ---------------------------------------------------------------------------
 // Push: alerts reach a phone with Kunect closed, only phones still signed in
 // ---------------------------------------------------------------------------
 {

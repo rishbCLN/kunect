@@ -21,7 +21,9 @@ export type NotificationType =
   | "place_added"
   | "place_removed"
   | "ring"
-  | "ring_found";
+  | "ring_found"
+  | "sos"
+  | "sos_safe";
 
 export const VIBES = ["sunset", "lagoon", "grape", "lime", "candy", "ember"] as const;
 export type Vibe = (typeof VIBES)[number];
@@ -63,6 +65,15 @@ export interface SignalSettings {
   places: boolean;
   /** The partner may ring this person's phone to help find it. */
   ring: boolean;
+}
+
+/** An SOS that's on: where (if the phone knew) and the battery, as of updatedAt. */
+export interface SosView {
+  id: string;
+  at: string;
+  updatedAt: string;
+  location: SharedLocation | null;
+  battery: number | null;
 }
 
 /** A ring on your phone (incoming), and the last one you sent (outgoing). */
@@ -129,6 +140,7 @@ export interface StateResponse {
   /** Places the two of you saved (while connected). */
   places: PlaceView[];
   ring: RingState | null;
+  sos: { mine: SosView | null; partner: SosView | null } | null;
   nextShareAt: string | null;
   notifications: AlertItem[];
   /** People you blocked from sending you requests (no status line). */

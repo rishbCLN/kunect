@@ -38,6 +38,8 @@ export const RULES = {
   newCode: { max: 5, windowMs: 24 * HOUR },
   /** Ringing your partner's phone. */
   ring: { max: 3, windowMs: 10 * MIN },
+  /** New SOS alerts (refreshing the spot of one that's on doesn't count). */
+  sos: { max: 5, windowMs: HOUR },
   /** Wrong current password when changing it or deleting the account. */
   reauth: { max: 5, windowMs: 15 * MIN },
 } satisfies Record<string, Rule>;

@@ -30,6 +30,10 @@ import { useKunect } from "../../hooks/useKunect";
 import { useLocationSharing } from "../../hooks/useLocationSharing";
 import { useNow } from "../../hooks/useNow";
 import { askForActivity } from "../../lib/signals";
+import { openInMaps, sosPayload } from "../../lib/sos";
+import { api } from "../../lib/api";
+import { distanceMeters, formatDistance, timeAgo } from "../../lib/format";
+import { useAppActive } from "../../hooks/useAppActive";
 import { intervalLabel } from "../../lib/format";
 import { dur, enter, exit, layout, profileIn, springs } from "../../lib/motion";
 import { BRAND, c, firstName, radius, space } from "../../lib/theme";
@@ -186,6 +190,23 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
     }
   }, [connection?.status]);
 
+  // While your SOS is on and Kunect is open, its spot stays fresh (once a minute).
+  const appActive = useAppActive();
+  const mySos = state?.sos?.mine ?? null;
+  useEffect(() => {
+    if (!mySos || !appActive) return;
+    const id = setInterval(async () => {
+      await api("/api/sos", await sosPayload()).catch(() => {});
+    }, 60_000);
+    return () => clearInterval(id);
+  }, [mySos?.id, appActive]);
+  const [sendingSos, setSendingSos] = useState(false);
+  const sendSos = useCallback(async () => {
+    setSendingSos(true);
+    await actions.sendSos(await sosPayload());
+    setSendingSos(false);
+  }, [actions]);
+
   // "For each other": what you can do for your partner right now.
   const tiles: ActionTile[] = [];
   if (connection?.status === "active" && state) {
@@ -202,6 +223,27 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
       label: ringingNow ? `Stop ringing ${pn}'s phone` : `Ring ${pn}'s phone`,
       onPress: () => (ringingNow ? actions.stopRing() : actions.ring()),
     });
+    tiles.push(
+      mySos
+        ? {
+            key: "sos",
+            emoji: "🆘",
+            title: "SOS is on",
+            sub: "tap when you're safe",
+            tone: "danger",
+            label: "Your SOS is on. Tap to say you're safe.",
+            onPress: () => actions.resolveSos(),
+          }
+        : {
+            key: "sos",
+            emoji: sendingSos ? "📡" : "🆘",
+            title: sendingSos ? "Sending…" : "SOS",
+            sub: `hold 2 s: ${pn} gets your spot`,
+            tone: "plain",
+            label: `SOS: sends ${pn} an urgent alert with where you are`,
+            hold: { ms: 2000, onDone: sendSos },
+          },
+    );
   }
 
   const theirSuggestion = connection?.intervalProposal && !connection.intervalProposal.byMe ? connection.intervalProposal : null;
@@ -263,6 +305,53 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
                 partnerSignals={state.partnerSignals}
                 places={state.places}
               />
+              {state.sos?.partner && (
+                <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
+                  <Banner
+                    tone="danger"
+                    emoji="🆘"
+                    title={`${firstName(connection.partner.name)} sent an SOS ${timeAgo(state.sos.partner.at, now)}`}
+                    action={
+                      state.sos.partner.location ? (
+                        <Button
+                          size="sm"
+                          variant="light"
+                          icon="navigation"
+                          onPress={() => openInMaps(state.sos!.partner!.location!.lat, state.sos!.partner!.location!.lng, connection.partner.name)}
+                        >
+                          Directions
+                        </Button>
+                      ) : undefined
+                    }
+                  >
+                    {[
+                      state.sos.partner.location
+                        ? `Their spot, as of ${timeAgo(state.sos.partner.updatedAt, now)}${state.myLatest ? `: ${formatDistance(distanceMeters(state.myLatest, state.sos.partner.location))} from you` : ""}.`
+                        : "Their phone couldn't get a location.",
+                      state.sos.partner.battery != null ? `Battery ${state.sos.partner.battery}%.` : "",
+                      "Call them. If they may be in danger, call your local emergency number.",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                  </Banner>
+                </Animated.View>
+              )}
+              {mySos && (
+                <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
+                  <Banner
+                    tone="danger"
+                    emoji="📡"
+                    title="Your SOS is on"
+                    action={
+                      <Button size="sm" variant="lime" icon="check" loading={pending === "sos-safe"} onPress={() => actions.resolveSos()}>
+                        {"I'm safe"}
+                      </Button>
+                    }
+                  >
+                    {`${firstName(connection.partner.name)} can see where you are, updated every minute while Kunect is open. This doesn't call emergency services.`}
+                  </Banner>
+                </Animated.View>
+              )}
               {push.offer && (
                 <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
                   <Banner

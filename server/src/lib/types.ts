@@ -25,7 +25,9 @@ export type NotificationType =
   | "place_added"
   | "place_removed"
   | "ring"
-  | "ring_found";
+  | "ring_found"
+  | "sos"
+  | "sos_safe";
 
 export interface AppNotification {
   id: string;
@@ -85,6 +87,15 @@ export interface SignalSettings {
   ring: boolean;
 }
 
+/** An SOS that's on: where (if the phone knew) and the battery, as of updatedAt. */
+export interface SosView {
+  id: string;
+  at: string;
+  updatedAt: string;
+  location: SharedLocation | null;
+  battery: number | null;
+}
+
 /** A ring on your phone (incoming), and the last one you sent (outgoing). */
 export interface RingState {
   incoming: { id: string; at: string; until: string } | null;
@@ -141,6 +152,7 @@ export interface StateResponse {
   /** Places the two of you saved (while connected). */
   places: PlaceView[];
   ring: RingState | null;
+  sos: { mine: SosView | null; partner: SosView | null } | null;
   /** When the server will accept your next location (null = right away). */
   nextShareAt: string | null;
   notifications: Omit<AppNotification, "userId">[];

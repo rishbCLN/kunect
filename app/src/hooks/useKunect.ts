@@ -2,6 +2,7 @@
 // runs actions, and turns new alerts into toasts.
 import * as Haptics from "expo-haptics";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Vibration } from "react-native";
 import { useToast } from "../components/ui/Toast";
 import { api, ApiError } from "../lib/api";
 import type { SignalSettings, StateResponse, Vibe } from "../lib/types";
@@ -35,6 +36,10 @@ export interface KunectActions {
   ring: () => Promise<boolean>;
   /** "Found it" on the ringing phone, or cancel on the one that rang. */
   stopRing: () => Promise<boolean>;
+  /** Sends an SOS (or refreshes the spot of the one that's on). */
+  sendSos: (payload: Record<string, unknown>) => Promise<boolean>;
+  /** "I'm safe": ends your SOS. */
+  resolveSos: () => Promise<boolean>;
   /** Quietly records whether this phone shares with the app closed (no toast, no busy state). */
   setBackgroundFlag: (on: boolean) => Promise<void>;
 }
@@ -91,8 +96,10 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
     }
     const fresh = state.notifications.filter((n) => !seen.current!.has(n.id) && !n.read).reverse();
     for (const n of state.notifications) seen.current.add(n.id);
-    for (const n of fresh) toast(n.message, n.type === "disconnected" || n.type === "quiet" ? "error" : "info");
-    if (fresh.length) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+    for (const n of fresh) toast(n.message, n.type === "disconnected" || n.type === "quiet" || n.type === "sos" ? "error" : "info");
+    // An SOS from your partner shakes the phone hard enough to notice in a pocket.
+    if (fresh.some((n) => n.type === "sos")) Vibration.vibrate([0, 400, 200, 400, 200, 800]);
+    else if (fresh.length) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
   }, [state, toast]);
 
   /** Runs one action; resolves true only when it succeeded. */
@@ -171,6 +178,8 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
     removePlace: (id) => run(`place:${id}`, "/api/places", { id }, "Place removed", "DELETE"),
     ring: () => run("ring", "/api/ring", {}),
     stopRing: () => run("ring-stop", "/api/ring", undefined, undefined, "DELETE"),
+    sendSos: (payload) => run("sos", "/api/sos", payload, "SOS sent"),
+    resolveSos: () => run("sos-safe", "/api/sos", undefined, "Your SOS is off", "DELETE"),
     setBackgroundFlag: async (on) => {
       try {
         await api("/api/sharing", { background: on });

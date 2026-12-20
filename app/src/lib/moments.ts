@@ -20,5 +20,7 @@ export const MOMENT: Record<NotificationType, { emoji: string; label: string; fr
   place_removed: { emoji: "🗑️", label: "place removed", from: "#3A3446", to: "#211D29" },
   ring: { emoji: "🔔", label: "ring", from: "#FFC15E", to: "#FF3D8B" },
   ring_found: { emoji: "✅", label: "found", from: "#2BD67B", to: "#2EE6D6" },
+  sos: { emoji: "🆘", label: "SOS", from: "#FF6166", to: "#B3122E" },
+  sos_safe: { emoji: "💚", label: "safe", from: "#2BD67B", to: "#C8FF4D" },
   battery_low: { emoji: "🪫", label: "low battery", from: "#FF6166", to: "#FFC15E" },
 };
