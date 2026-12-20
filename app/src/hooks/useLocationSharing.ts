@@ -6,6 +6,8 @@
 import * as Location from "expo-location";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { api, ApiError } from "../lib/api";
+import { readActivity, readBattery } from "../lib/signals";
+import type { SignalSettings } from "../lib/types";
 import { useAppActive } from "./useAppActive";
 
 const TICK_MS = 15_000;
@@ -20,11 +22,14 @@ export function useLocationSharing({
   nextShareAt,
   clockOffset,
   onShared,
+  extras,
 }: {
   active: boolean;
   nextShareAt: string | null;
   clockOffset: RefObject<number>;
   onShared: () => Promise<void>;
+  /** What else you chose to share; only those are read and sent. */
+  extras: SignalSettings | null;
 }) {
   const appActive = useAppActive();
   const [locating, setLocating] = useState(false);
@@ -35,6 +40,8 @@ export function useLocationSharing({
   // the connection ended) in the meantime isn't a problem to show.
   const activeRef = useRef(active);
   activeRef.current = active;
+  const extrasRef = useRef(extras);
+  extrasRef.current = extras;
 
   const shareNow = useCallback(async () => {
     if (inFlightSince.current && Date.now() - inFlightSince.current < WATCHDOG_MS) return;
@@ -56,7 +63,17 @@ export function useLocationSharing({
       }
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
       if (attempt !== inFlightSince.current) return; // a newer attempt took over
-      await api("/api/location", { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy });
+      const want = extrasRef.current;
+      const [battery, activity] = await Promise.all([want?.battery ? readBattery() : null, want?.motion ? readActivity() : null]);
+      await api("/api/location", {
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracy: pos.coords.accuracy,
+        // Only what you chose to share leaves the phone.
+        ...(want?.motion && pos.coords.speed != null && pos.coords.speed >= 0 ? { speed: pos.coords.speed } : {}),
+        ...(activity ? { activity } : {}),
+        ...(battery ? { battery } : {}),
+      });
       setProblem(null);
       await onShared();
     } catch (err) {

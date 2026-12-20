@@ -4,7 +4,7 @@ import * as Haptics from "expo-haptics";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "../components/ui/Toast";
 import { api, ApiError } from "../lib/api";
-import type { StateResponse, Vibe } from "../lib/types";
+import type { SignalSettings, StateResponse, Vibe } from "../lib/types";
 import { useAppActive } from "./useAppActive";
 
 const POLL_MS = 10_000;
@@ -28,6 +28,8 @@ export interface KunectActions {
   /** Resolves null when done, or the reason it wasn't. Other phones are signed out. */
   changePassword: (current: string, next: string) => Promise<string | null>;
   signOutEverywhere: () => Promise<boolean>;
+  /** Turns your own extras (battery, movement, ...) on or off. */
+  setSharing: (changes: Partial<SignalSettings>) => Promise<boolean>;
 }
 
 export interface ProfileChanges {
@@ -153,6 +155,10 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
       } finally {
         setPending(null);
       }
+    },
+    setSharing: (changes) => {
+      const key = Object.keys(changes)[0];
+      return run(`sharing:${key}`, "/api/sharing", changes);
     },
     signOutEverywhere: async () => {
       setPending("signout-all");

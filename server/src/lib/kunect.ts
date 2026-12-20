@@ -10,23 +10,31 @@
  *  5. Locations are accepted only at the agreed interval, never continuously.
  *  6. Changing the interval needs both partners to agree.
  */
-import crypto from "crypto";
 import { db, iso, newId, now, tx, type Db } from "./db";
 import { ApiError } from "./errors";
 import { assertAllowed, clear, record, RULES, take } from "./limits";
 import { checkNewPassword, dummyHash, hashPassword, needsUpgrade, verifyPassword } from "./passwords";
 import {
-  ALLOWED_INTERVALS,
-  DEFAULT_INTERVAL,
-  type EndReason,
-  type NotificationType,
-  type Persona,
-  type PublicUser,
-  type Vibe,
-  VIBES,
-  type SharedLocation,
-  type StateResponse,
-} from "./types";
+  endConnection,
+  getUser,
+  latestPoint,
+  makeInviteCode,
+  nameOf,
+  notify,
+  openConnection,
+  partnerOf,
+  requireActive,
+  shareCount,
+  toPersona,
+  toPublic,
+  toShared,
+  type ConnectionRow,
+  type UserRow,
+} from "./core";
+import { afterShare, memberRow, readSignals, settingsOf, signalsFor, speedFor } from "./signals";
+import { ALLOWED_INTERVALS, DEFAULT_INTERVAL, VIBES, type NotificationType, type SharedLocation, type Signals, type StateResponse } from "./types";
+
+export type { UserRow } from "./core";
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -39,133 +47,6 @@ const REPEAT_DECLINE_COOLDOWN_MS = 7 * DAY;
 const CODE_UNAVAILABLE = "That code can't be used right now. Ask your partner to check their Kunect.";
 /** A share is accepted up to this long before the interval is over (clock drift, timers). */
 const EARLY_GRACE_MS = 30_000;
-const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
-
-// ---------------------------------------------------------------------------
-// Rows, as stored
-// ---------------------------------------------------------------------------
-
-export interface UserRow {
-  id: string;
-  name: string;
-  email: string;
-  password_hash: string;
-  invite_code: string;
-  created_at: number;
-  emoji: string | null;
-  vibe: Vibe | null;
-  mood: string | null;
-}
-
-interface ConnectionRow {
-  id: string;
-  requester_id: string;
-  addressee_id: string;
-  status: "pending" | "active" | "ended";
-  interval_minutes: number;
-  created_at: number;
-  activated_at: number | null;
-  sharing_since: number | null;
-  paused_by: string | null;
-  paused_at: number | null;
-}
-
-interface LocationRow {
-  lat: number;
-  lng: number;
-  accuracy_m: number | null;
-  recorded_at: number;
-}
-
-// ---------------------------------------------------------------------------
-// Helpers (all run inside a transaction)
-// ---------------------------------------------------------------------------
-
-function makeInviteCode(d: Db): string {
-  const taken = d.prepare("SELECT 1 FROM users WHERE invite_code = ?");
-  for (;;) {
-    let code = "";
-    for (let i = 0; i < 6; i++) code += INVITE_ALPHABET[crypto.randomInt(INVITE_ALPHABET.length)];
-    if (!taken.get(code)) return code;
-  }
-}
-
-function toPersona(u: UserRow): Persona {
-  return { id: u.id, name: u.name, emoji: u.emoji, vibe: u.vibe, mood: u.mood };
-}
-
-function toPublic(u: UserRow): PublicUser {
-  return { ...toPersona(u), email: u.email, inviteCode: u.invite_code, joinedAt: iso(u.created_at) };
-}
-
-function getUser(d: Db, id: string): UserRow {
-  const user = d.prepare("SELECT * FROM users WHERE id = ?").get(id) as UserRow | undefined;
-  if (!user) throw new ApiError(401, "Please sign in again.");
-  return user;
-}
-
-/** The user's current (pending or active) connection, if any. The schema allows at most one. */
-function openConnection(d: Db, userId: string): ConnectionRow | undefined {
-  return d
-    .prepare(
-      `SELECT c.* FROM connections c
-       JOIN connection_members m ON m.connection_id = c.id
-       WHERE m.user_id = ? AND m.is_open = 1`,
-    )
-    .get(userId) as ConnectionRow | undefined;
-}
-
-function requireActive(d: Db, userId: string): ConnectionRow {
-  const c = openConnection(d, userId);
-  if (!c || c.status !== "active") throw new ApiError(409, "You don't have an active connection.");
-  return c;
-}
-
-function partnerOf(c: ConnectionRow, userId: string): string {
-  return c.requester_id === userId ? c.addressee_id : c.requester_id;
-}
-
-function nameOf(d: Db, id: string): string {
-  return (d.prepare("SELECT name FROM users WHERE id = ?").pluck().get(id) as string | undefined) ?? "Your partner";
-}
-
-function notify(d: Db, userId: string, type: NotificationType, message: string) {
-  // The schema keeps only the newest 50 per person.
-  d.prepare("INSERT INTO notifications (id, user_id, type, message, created_at) VALUES (?, ?, ?, ?, ?)").run(
-    newId(),
-    userId,
-    type,
-    message,
-    now(),
-  );
-}
-
-function latestPoint(d: Db, connectionId: string, userId: string): LocationRow | undefined {
-  return d
-    .prepare(
-      `SELECT lat, lng, accuracy_m, recorded_at FROM locations
-       WHERE connection_id = ? AND user_id = ?
-       ORDER BY recorded_at DESC, id DESC LIMIT 1`,
-    )
-    .get(connectionId, userId) as LocationRow | undefined;
-}
-
-function toShared(p: LocationRow | undefined): SharedLocation | null {
-  return p ? { lat: p.lat, lng: p.lng, accuracy: p.accuracy_m, createdAt: iso(p.recorded_at) } : null;
-}
-
-/** Ends a connection. The schema then frees both people and deletes everything they shared. */
-function endConnection(d: Db, c: ConnectionRow, by: string, reason: EndReason) {
-  d.prepare(
-    `UPDATE connections
-     SET status = 'ended', ended_at = ?, ended_by = ?, end_reason = ?, paused_by = NULL, paused_at = NULL
-     WHERE id = ?`,
-  ).run(now(), by, reason, c.id);
-}
-
-function shareCount(d: Db, connectionId: string, userId: string): number {
-  return (d.prepare("SELECT share_count FROM connection_members WHERE connection_id = ? AND user_id = ?").pluck().get(connectionId, userId) as number | undefined) ?? 0;
-}
 
 function cleanName(value: unknown): string {
   const name = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
@@ -542,7 +423,7 @@ function nextShareTime(d: Db, c: ConnectionRow, userId: string): number | null {
 
 export async function shareLocation(
   userId: string,
-  input: { lat: unknown; lng: unknown; accuracy: unknown },
+  input: { lat: unknown; lng: unknown; accuracy: unknown; speed?: unknown; battery?: unknown; activity?: unknown },
 ): Promise<{ sentAt: string; nextShareAt: string }> {
   // Only real numbers count: Number(null), Number("") and Number(false) are all 0.
   const lat = typeof input.lat === "number" ? input.lat : NaN;
@@ -552,6 +433,7 @@ export async function shareLocation(
   if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
     throw new ApiError(400, "That location isn't valid.");
   }
+  const sig = readSignals(input);
 
   return tx((d) => {
     const c = requireActive(d, userId);
@@ -561,15 +443,28 @@ export async function shareLocation(
       throw new ApiError(429, `Kunect shares every ${c.interval_minutes} minutes, so it's too early to send again.`, { nextShareAt: iso(next) });
     }
     const sentAt = now();
+    const prev = latestPoint(d, c.id, userId);
+    // Extras are kept only if this person shares them; a phone that hasn't caught up with a
+    // switch being turned off just has them dropped.
+    const settings = settingsOf(memberRow(d, c.id, userId));
+    const point = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 };
+    const speed = settings.motion ? speedFor(sig, prev, point, sentAt) : null;
     // The schema checks consent again and keeps only the newest 20 points per person.
-    d.prepare("INSERT INTO locations (connection_id, user_id, lat, lng, accuracy_m, recorded_at) VALUES (?, ?, ?, ?, ?, ?)").run(
+    d.prepare(
+      "INSERT INTO locations (connection_id, user_id, lat, lng, accuracy_m, recorded_at, battery_pct, charging, speed_mps, activity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(
       c.id,
       userId,
-      Math.round(lat * 1e6) / 1e6,
-      Math.round(lng * 1e6) / 1e6,
+      point.lat,
+      point.lng,
       accuracy == null ? null : Math.round(accuracy),
       sentAt,
+      settings.battery ? sig.batteryPct : null,
+      settings.battery && sig.charging != null ? (sig.charging ? 1 : 0) : null,
+      speed,
+      settings.motion ? sig.activity : null,
     );
+    afterShare(d, c, userId, prev, sig, settings.battery);
     d.prepare("UPDATE connection_members SET quiet_alert_sent = 0 WHERE connection_id = ? AND user_id = ?").run(c.id, userId);
     return { sentAt: iso(sentAt), nextShareAt: iso(sentAt + c.interval_minutes * 60_000) };
   });
@@ -610,6 +505,8 @@ export async function getState(userId: string): Promise<StateResponse> {
     let connection: StateResponse["connection"] = null;
     let myLatest: SharedLocation | null = null;
     let partnerLatest: SharedLocation | null = null;
+    let mySignals: Signals | null = null;
+    let partnerSignals: Signals | null = null;
     let nextShareAt: string | null = null;
 
     if (c && c.status !== "ended") {
@@ -637,11 +534,16 @@ export async function getState(userId: string): Promise<StateResponse> {
         intervalProposal: proposal
           ? { minutes: proposal.minutes, byMe: proposal.proposed_by === userId, at: iso(proposal.created_at) }
           : null,
+        sharing: { mine: settingsOf(memberRow(d, c.id, userId)), partner: settingsOf(memberRow(d, c.id, partnerId)) },
       };
       if (c.status === "active") {
         myLatest = toShared(latestPoint(d, c.id, userId));
         // You only ever see your partner while sharing is on for both of you.
-        if (!c.paused_by) partnerLatest = toShared(latestPoint(d, c.id, partnerId));
+        mySignals = signalsFor(d, c, userId);
+        if (!c.paused_by) {
+          partnerLatest = toShared(latestPoint(d, c.id, partnerId));
+          partnerSignals = signalsFor(d, c, partnerId);
+        }
         const next = nextShareTime(d, c, userId);
         nextShareAt = next == null ? null : iso(next);
       }
@@ -664,7 +566,7 @@ export async function getState(userId: string): Promise<StateResponse> {
         .all(userId) as UserRow[]
     ).map((u) => ({ ...toPersona(u), mood: null }));
 
-    return { serverTime: iso(now()), me: toPublic(me), connection, myLatest, partnerLatest, nextShareAt, notifications, unreadCount, blocked };
+    return { serverTime: iso(now()), me: toPublic(me), connection, myLatest, partnerLatest, mySignals, partnerSignals, nextShareAt, notifications, unreadCount, blocked };
   });
 }
 

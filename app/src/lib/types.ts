@@ -14,7 +14,8 @@ export type NotificationType =
   | "interval_proposed"
   | "interval_accepted"
   | "interval_declined"
-  | "quiet";
+  | "quiet"
+  | "battery_low";
 
 export const VIBES = ["sunset", "lagoon", "grape", "lime", "candy", "ember"] as const;
 export type Vibe = (typeof VIBES)[number];
@@ -41,6 +42,24 @@ export interface SharedLocation {
   createdAt: string;
 }
 
+/** What the phone's motion chip reports, when its owner allowed it. */
+export type Activity = "still" | "walking" | "running" | "cycling" | "driving";
+/** How someone is moving: from the motion chip if allowed, otherwise GPS speed ("moving" = can't tell running from cycling). */
+export type Motion = Activity | "moving";
+
+/** What a person chose to share on top of their location. All off until they turn them on. */
+export interface SignalSettings {
+  battery: boolean;
+  motion: boolean;
+}
+
+/** What a person's latest share says about them, limited to what they chose to share. */
+export interface Signals {
+  battery: { pct: number; charging: boolean; at: string } | null;
+  /** hereSince: while still, when they got to this spot (from their recent shares). */
+  motion: { kind: Motion; speed: number | null; hereSince: string | null; at: string } | null;
+}
+
 export interface ConnectionView {
   id: string;
   status: "pending" | "active";
@@ -54,6 +73,8 @@ export interface ConnectionView {
   expiresAt: string | null;
   paused: null | { byMe: boolean; byName: string; at: string };
   intervalProposal: null | { minutes: number; byMe: boolean; at: string };
+  /** What each of you chose to share. You always see what your partner shares, and the reverse. */
+  sharing: { mine: SignalSettings; partner: SignalSettings };
 }
 
 export interface AlertItem {
@@ -70,6 +91,9 @@ export interface StateResponse {
   connection: ConnectionView | null;
   myLatest: SharedLocation | null;
   partnerLatest: SharedLocation | null;
+  /** What your partner sees about you, and what you see about them (empty while paused). */
+  mySignals: Signals | null;
+  partnerSignals: Signals | null;
   nextShareAt: string | null;
   notifications: AlertItem[];
   /** People you blocked from sending you requests (no status line). */

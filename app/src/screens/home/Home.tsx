@@ -29,6 +29,7 @@ import { Aura } from "../../components/ui/Texture";
 import { useKunect } from "../../hooks/useKunect";
 import { useLocationSharing } from "../../hooks/useLocationSharing";
 import { useNow } from "../../hooks/useNow";
+import { askForActivity } from "../../lib/signals";
 import { intervalLabel } from "../../lib/format";
 import { dur, enter, exit, layout, profileIn, springs } from "../../lib/motion";
 import { BRAND, c, firstName, radius, space } from "../../lib/theme";
@@ -41,6 +42,7 @@ import { MapCard } from "./MapCard";
 import { NowCard } from "./NowCard";
 import { PersonPanel } from "./PersonPanel";
 import { RequestStage } from "./RequestStage";
+import { SharingSheet } from "./SharingSheet";
 import { TOP_BAR_HEIGHT, TopBar } from "./TopBar";
 
 type HomeProps = { onSignedOut: () => void; onSignOut: () => Promise<void>; onReplayIntro: () => void };
@@ -60,13 +62,20 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [intervalOpen, setIntervalOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [sharingOpen, setSharingOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const now = useNow(15_000) + clockOffset.current;
 
   const connection = state?.connection ?? null;
   const sharing = connection?.status === "active" && !connection.paused;
   const onShared = useCallback(() => refresh(), [refresh]);
-  const { locating, problem, retry } = useLocationSharing({ active: sharing, nextShareAt: state?.nextShareAt ?? null, clockOffset, onShared });
+  const { locating, problem, retry } = useLocationSharing({
+    active: sharing,
+    nextShareAt: state?.nextShareAt ?? null,
+    clockOffset,
+    onShared,
+    extras: connection?.status === "active" ? connection.sharing.mine : null,
+  });
 
   const stage = !state ? "loading" : !connection ? "connect" : connection.status === "pending" ? "request" : "connected";
 
@@ -160,7 +169,10 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
 
   // The interval sheet only makes sense while connected.
   useEffect(() => {
-    if (connection?.status !== "active") setIntervalOpen(false);
+    if (connection?.status !== "active") {
+      setIntervalOpen(false);
+      setSharingOpen(false);
+    }
   }, [connection?.status]);
 
   const theirSuggestion = connection?.intervalProposal && !connection.intervalProposal.byMe ? connection.intervalProposal : null;
@@ -219,6 +231,7 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
                 hasProblem={!!problem}
                 onInterval={() => setIntervalOpen(true)}
                 onProfile={openProfile}
+                partnerSignals={state.partnerSignals}
               />
               {theirSuggestion && (
                 <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
@@ -249,6 +262,7 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
                 pending={pending}
                 onPause={actions.setPaused}
                 onDisconnect={actions.disconnect}
+                onSharing={() => setSharingOpen(true)}
               />
               </View>
               <Animated.View layout={layout()}>
@@ -288,6 +302,18 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
               pending={pending}
               onPropose={actions.proposeInterval}
               onAnswer={actions.answerInterval}
+            />
+          )}
+          {connection?.status === "active" && (
+            <SharingSheet
+              open={sharingOpen}
+              onClose={() => setSharingOpen(false)}
+              connection={connection}
+              pending={pending}
+              onSet={async (key, value) => {
+                if (key === "motion" && value) await askForActivity();
+                actions.setSharing({ [key]: value });
+              }}
             />
           )}
           {profileOpen && (

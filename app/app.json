@@ -22,7 +22,8 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "ACCESS_FINE_LOCATION",
+        "ACTIVITY_RECOGNITION"
       ]
     },
     "plugins": [
@@ -31,7 +32,9 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Kunect shares your location with your partner at the interval you both agreed on, only while sharing is on and the app is open."
+          "locationWhenInUsePermission": "Kunect shares your location with your partner at the interval you both agreed on, only while sharing is on and the app is open.",
+          "motionUsagePermission": "Kunect uses motion to tell your partner whether you're walking, cycling or driving, only if you turn on Movement in What you share.",
+          "isAndroidMotionActivityEnabled": true
         }
       ]
     ],

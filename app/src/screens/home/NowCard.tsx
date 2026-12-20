@@ -6,6 +6,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-na
 import { Float } from "../../components/motion/Float";
 import { Button } from "../../components/ui/Button";
 import { Banner, Sticker } from "../../components/ui/Pieces";
+import { PressableScale } from "../../components/ui/PressableScale";
 import { Text } from "../../components/ui/Text";
 import { Aura, Grain } from "../../components/ui/Texture";
 import type { LocationProblem } from "../../hooks/useLocationSharing";
@@ -13,6 +14,7 @@ import { intervalLabel } from "../../lib/format";
 import { dur, ease, enter, flipIn } from "../../lib/motion";
 import { c, firstName, radius, space, VIBE, vibeOf } from "../../lib/theme";
 import type { ConnectionView, PublicUser } from "../../lib/types";
+import { Feather } from "@expo/vector-icons";
 
 export function NowCard({
   me,
@@ -22,6 +24,8 @@ export function NowCard({
   pending,
   onPause,
   onDisconnect,
+  onSharing,
+  background,
 }: {
   me: PublicUser;
   connection: ConnectionView;
@@ -30,6 +34,10 @@ export function NowCard({
   pending: string | null;
   onPause: (paused: boolean) => void;
   onDisconnect: () => void;
+  /** Opens "What you share". */
+  onSharing: () => void;
+  /** True while this phone also shares with the app closed. */
+  background?: boolean;
 }) {
   const p = connection.partner;
   const partner = firstName(p.name);
@@ -106,6 +114,8 @@ export function NowCard({
           </Text>
         </Animated.View>
 
+        <ShareStrip connection={connection} paused={!!paused} background={!!background} onPress={onSharing} />
+
         <View style={styles.actions}>
           {paused ? (
             <Button
@@ -157,6 +167,35 @@ export function NowCard({
 
 const BRAND_VIOLET = "#7B5CFF";
 
+/**
+ * The "sharing is on" line: what leaves your phone right now, always in view on the main card,
+ * one tap from the switches. Required in spirit by both stores: sharing is never invisible.
+ */
+function ShareStrip({ connection, paused, background, onPress }: { connection: ConnectionView; paused: boolean; background: boolean; onPress: () => void }) {
+  const mine = connection.sharing.mine;
+  const items = [
+    { on: true, emoji: "📍", word: "location" },
+    { on: background, emoji: "🌙", word: "when closed" },
+    { on: mine.battery, emoji: "🔋", word: "battery" },
+    { on: mine.motion, emoji: "🚶", word: "movement" },
+  ].filter((x) => x.on);
+  const words = items.map((x) => x.word).join(", ");
+  return (
+    <PressableScale accessibilityRole="button" accessibilityLabel={paused ? "Sharing is paused. See what you share." : `You share: ${words}. Change what you share.`} onPress={onPress} style={styles.strip}>
+      <View style={styles.stripDots}>
+        <View style={[styles.liveDot, { backgroundColor: paused ? c.warning : c.lime }]} />
+        <Text variant="xs" weight="bold" style={styles.stripKicker}>
+          {paused ? "NOTHING LEAVES YOUR PHONE" : "YOU SHARE"}
+        </Text>
+      </View>
+      <Text variant="sm" weight="semibold" numberOfLines={1} style={styles.stripText}>
+        {paused ? "paused" : items.map((x) => x.emoji).join(" ") + "  " + words}
+      </Text>
+      <Feather name="chevron-right" size={18} color="rgba(255,255,255,0.8)" />
+    </PressableScale>
+  );
+}
+
 const styles = StyleSheet.create({
   wrap: { gap: space[3] },
   card: { borderRadius: radius.xxl, overflow: "hidden", padding: space[5], paddingTop: space[7], gap: space[6], borderWidth: StyleSheet.hairlineWidth, borderColor: c.borderStrong },
@@ -166,6 +205,11 @@ const styles = StyleSheet.create({
   huge: { fontSize: 86, lineHeight: 88, letterSpacing: -2, color: "#fff", marginTop: -4, marginLeft: -4 },
   lead: { color: "rgba(255,255,255,0.78)", marginTop: space[2] },
   actions: { flexDirection: "row", gap: space[2] },
+  strip: { flexDirection: "row", alignItems: "center", gap: space[2], marginTop: -space[2], paddingVertical: space[2], paddingHorizontal: space[3], borderRadius: radius.full, backgroundColor: "rgba(0,0,0,0.28)", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.18)" },
+  stripDots: { flexDirection: "row", alignItems: "center", gap: 6 },
+  liveDot: { width: 7, height: 7, borderRadius: 4 },
+  stripKicker: { color: "rgba(255,255,255,0.7)", letterSpacing: 0.8 },
+  stripText: { flex: 1, color: "#fff" },
   grow: { flexGrow: 1, paddingHorizontal: space[4] },
   compact: { paddingHorizontal: space[4] },
 });

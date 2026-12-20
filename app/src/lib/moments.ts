@@ -14,4 +14,5 @@ export const MOMENT: Record<NotificationType, { emoji: string; label: string; fr
   interval_accepted: { emoji: "✅", label: "new timing", from: "#2BD67B", to: "#2EE6D6" },
   interval_declined: { emoji: "🕰️", label: "timing kept", from: "#3A3446", to: "#211D29" },
   quiet: { emoji: "📡", label: "gone quiet", from: "#FFC15E", to: "#3A3446" },
+  battery_low: { emoji: "🪫", label: "low battery", from: "#FF6166", to: "#FFC15E" },
 };
