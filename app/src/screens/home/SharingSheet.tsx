@@ -38,6 +38,12 @@ export const SHARING_ROWS: RowSpec[] = [
     body: (p) => `${p} gets an alert when you arrive at or leave one of your saved places, and sees which one you're at.`,
   },
   {
+    key: "ring",
+    emoji: "🔔",
+    title: "Ring my phone",
+    body: (p) => `${p} can make your phone chime for up to a minute to help you find it, even on silent while Kunect is open. Stop it any time with Found it.`,
+  },
+  {
     key: "motion",
     emoji: "🚶",
     title: "Movement",

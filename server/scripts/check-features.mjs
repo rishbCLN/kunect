@@ -43,11 +43,12 @@ function ok(name, got, want) {
 
 const rnd = () => 1 + Math.floor(Math.random() * 250);
 const IP = `10.${rnd()}.${rnd()}.${rnd()}`;
-async function call(p, { token, body, method } = {}) {
+const newIp = () => `10.${rnd()}.${rnd()}.${rnd()}`;
+async function call(p, { token, body, method, ip = IP } = {}) {
   const res = await fetch(BASE + p, {
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: {
-      "X-Forwarded-For": IP,
+      "X-Forwarded-For": ip,
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
@@ -62,7 +63,8 @@ const tag = Date.now().toString(36);
 const PW = "warm otter 42";
 let n = 0;
 async function signup(name) {
-  const res = await call("/api/auth/signup", { body: { name, email: `${name.toLowerCase()}-${tag}-${n++}@example.com`, password: PW } });
+  // A new address each time: sign-ups are limited per address.
+  const res = await call("/api/auth/signup", { ip: newIp(), body: { name, email: `${name.toLowerCase()}-${tag}-${n++}@example.com`, password: PW } });
   return res.body.token;
 }
 /** Two new people, connected. */
@@ -89,7 +91,7 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
 {
   const { A, B, conn, ids } = await pair("Sig", "Nal");
   const sA = await state(A);
-  const off = { battery: false, motion: false, background: false, places: false };
+  const off = { battery: false, motion: false, background: false, places: false, ring: false };
   ok("signals start off for both", sA.connection.sharing, { mine: off, partner: off });
   ok("a garbled switch is refused", await status("/api/sharing", { token: A, body: { battery: "yes" } }), 400);
   ok("an empty change is refused", await status("/api/sharing", { token: A, body: {} }), 400);
@@ -100,8 +102,8 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
   ok("nor stored", file.prepare("SELECT battery_pct, speed_mps FROM locations WHERE user_id = ?").get(ids.A), { battery_pct: null, speed_mps: null });
 
   const on = await call("/api/sharing", { token: A, body: { battery: true, motion: true } });
-  ok("turn battery and movement on", [on.status, on.body.sharing], [200, { battery: true, motion: true, background: false, places: false }]);
-  ok("the partner sees what you share", (await state(B)).connection.sharing.partner, { battery: true, motion: true, background: false, places: false });
+  ok("turn battery and movement on", [on.status, on.body.sharing], [200, { battery: true, motion: true, background: false, places: false, ring: false }]);
+  ok("the partner sees what you share", (await state(B)).connection.sharing.partner, { battery: true, motion: true, background: false, places: false, ring: false });
   age(conn, ids.A, 15 * MIN);
   await share(A, { lat: 12.97, lng: 77.59, speed: 12.34, battery: { level: 0.64, charging: true } });
   const pB = (await state(B)).partnerSignals;
@@ -222,6 +224,42 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
   ok("at most 10 places", await status("/api/places", { token: A, body: { lat: 1, lng: 1, name: "Eleven", radius: 100 } }), 409);
   await call("/api/connection/disconnect", { token: A, body: {} });
   ok("ending the connection deletes its places", file.prepare("SELECT count(*) FROM places WHERE connection_id = ?").pluck().get(conn), 0);
+}
+
+// ---------------------------------------------------------------------------
+// Ring my phone: only if allowed, stoppable from both ends, limited
+// ---------------------------------------------------------------------------
+{
+  const { A, B, conn } = await pair("Ri", "Ng");
+  const r0 = await call("/api/ring", { token: A, body: {} });
+  ok("can't ring a phone that didn't allow it", [r0.status, r0.body.error?.includes("hasn't allowed")], [403, true]);
+  await call("/api/sharing", { token: B, body: { ring: true } });
+  await call("/api/push", { token: B, body: { token: `ExponentPushToken[ring${tag}]`, platform: "android" } });
+  pushed.length = 0;
+  const r1 = await call("/api/ring", { token: A, body: {} });
+  ok("ring once allowed", [r1.status, typeof r1.body.until], [200, "string"]);
+  await settle();
+  const rp = pushed.find((m) => m.data?.kind === "ring");
+  ok("the ring is pushed loud, on its own channel, with its sound", [rp?.channelId, rp?.priority, rp?.sound, rp?.interruptionLevel], ["ring", "high", "ring.wav", "time-sensitive"]);
+  const sB = await state(B);
+  ok("the ringing phone knows", [typeof sB.ring.incoming?.until, (await lastAlert(B))?.type], ["string", "ring"]);
+  ok("the ringer sees it ringing", (await state(A)).ring.outgoing?.stoppedAt, null);
+  ok("no second ring while it rings", await status("/api/ring", { token: A, body: {} }), 409);
+  ok("found it", await status("/api/ring", { token: B, method: "DELETE" }), 200);
+  ok("the ringer is told", [(await lastAlert(A))?.type, typeof (await state(A)).ring.outgoing?.stoppedAt], ["ring_found", "string"]);
+  ok("stopped: no longer ringing", (await state(B)).ring.incoming, null);
+  ok("nothing to stop", await status("/api/ring", { token: B, method: "DELETE" }), 409);
+  await call("/api/ring", { token: A, body: {} });
+  ok("the ringer can cancel", await status("/api/ring", { token: A, method: "DELETE" }), 200);
+  await call("/api/ring", { token: A, body: {} });
+  // A ring stops by itself after a minute.
+  file.prepare("UPDATE rings SET created_at = created_at - 61000 WHERE connection_id = ?").run(conn);
+  ok("a ring stops by itself after a minute", (await state(B)).ring.incoming, null);
+  ok("3 rings in 10 minutes, then a wait", await status("/api/ring", { token: A, body: {} }), 429);
+  await call("/api/connection/pause", { token: B, body: { paused: true } });
+  ok("allowed-off is respected even later", (await call("/api/sharing", { token: B, body: { ring: false } })).body.sharing.ring, false);
+  await call("/api/connection/disconnect", { token: A, body: {} });
+  ok("ending deletes the rings", file.prepare("SELECT count(*) FROM rings WHERE connection_id = ?").pluck().get(conn), 0);
 }
 
 // ---------------------------------------------------------------------------

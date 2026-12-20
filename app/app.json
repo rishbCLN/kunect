@@ -29,7 +29,11 @@
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_LOCATION"
       ],
-      "package": "com.kunect.app"
+      "package": "com.kunect.app",
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA"
+      ]
     },
     "plugins": [
       "expo-secure-store",
@@ -50,7 +54,10 @@
       [
         "expo-notifications",
         {
-          "color": "#FF3D8B"
+          "color": "#FF3D8B",
+          "sounds": [
+            "./assets/sounds/ring.wav"
+          ]
         }
       ]
     ],

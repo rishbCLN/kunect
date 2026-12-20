@@ -19,7 +19,9 @@ export type NotificationType =
   | "place_arrived"
   | "place_left"
   | "place_added"
-  | "place_removed";
+  | "place_removed"
+  | "ring"
+  | "ring_found";
 
 export const VIBES = ["sunset", "lagoon", "grape", "lime", "candy", "ember"] as const;
 export type Vibe = (typeof VIBES)[number];
@@ -59,6 +61,14 @@ export interface SignalSettings {
   background: boolean;
   /** The partner is told when this person arrives at or leaves a saved place. */
   places: boolean;
+  /** The partner may ring this person's phone to help find it. */
+  ring: boolean;
+}
+
+/** A ring on your phone (incoming), and the last one you sent (outgoing). */
+export interface RingState {
+  incoming: { id: string; at: string; until: string } | null;
+  outgoing: { id: string; at: string; until: string; stoppedAt: string | null } | null;
 }
 
 /** A place the two of you saved. Who's there is shown only for people who share place alerts. */
@@ -118,6 +128,7 @@ export interface StateResponse {
   partnerSignals: Signals | null;
   /** Places the two of you saved (while connected). */
   places: PlaceView[];
+  ring: RingState | null;
   nextShareAt: string | null;
   notifications: AlertItem[];
   /** People you blocked from sending you requests (no status line). */

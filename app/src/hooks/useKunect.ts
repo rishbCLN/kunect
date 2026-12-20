@@ -32,6 +32,9 @@ export interface KunectActions {
   setSharing: (changes: Partial<SignalSettings>) => Promise<boolean>;
   addPlace: (place: { name: string; emoji: string | null; lat: number; lng: number; radius: number }) => Promise<boolean>;
   removePlace: (id: string) => Promise<boolean>;
+  ring: () => Promise<boolean>;
+  /** "Found it" on the ringing phone, or cancel on the one that rang. */
+  stopRing: () => Promise<boolean>;
   /** Quietly records whether this phone shares with the app closed (no toast, no busy state). */
   setBackgroundFlag: (on: boolean) => Promise<void>;
 }
@@ -166,6 +169,8 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
     },
     addPlace: (place) => run("place", "/api/places", place, `Saved ${place.emoji ?? ""} ${place.name}`.replace("  ", " ")),
     removePlace: (id) => run(`place:${id}`, "/api/places", { id }, "Place removed", "DELETE"),
+    ring: () => run("ring", "/api/ring", {}),
+    stopRing: () => run("ring-stop", "/api/ring", undefined, undefined, "DELETE"),
     setBackgroundFlag: async (on) => {
       try {
         await api("/api/sharing", { background: on });

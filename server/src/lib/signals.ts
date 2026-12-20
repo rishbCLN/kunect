@@ -25,6 +25,7 @@ export interface MemberRow {
   share_motion: number;
   share_background: number;
   share_places: number;
+  allow_ring: number;
 }
 
 const SETTING_COLUMNS: Record<keyof SignalSettings, keyof MemberRow> = {
@@ -32,6 +33,7 @@ const SETTING_COLUMNS: Record<keyof SignalSettings, keyof MemberRow> = {
   motion: "share_motion",
   background: "share_background",
   places: "share_places",
+  ring: "allow_ring",
 };
 
 export function memberRow(d: Db, connectionId: string, userId: string): MemberRow {
@@ -40,15 +42,16 @@ export function memberRow(d: Db, connectionId: string, userId: string): MemberRo
     share_motion: 0,
     share_background: 0,
     share_places: 0,
+    allow_ring: 0,
   };
 }
 
 export function settingsOf(row: MemberRow): SignalSettings {
-  return { battery: row.share_battery === 1, motion: row.share_motion === 1, background: row.share_background === 1, places: row.share_places === 1 };
+  return { battery: row.share_battery === 1, motion: row.share_motion === 1, background: row.share_background === 1, places: row.share_places === 1, ring: row.allow_ring === 1 };
 }
 
 /**
- * Turns your own signals on or off: { battery?, motion?, background?, places? }, each true or false.
+ * Turns your own signals on or off: { battery?, motion?, background?, places?, ring? }, each true or false.
  * background is set by the phone itself when it starts or stops sharing with the app closed.
  */
 export async function updateSharing(userId: string, input: Record<string, unknown>): Promise<SignalSettings> {

@@ -36,6 +36,8 @@ export const RULES = {
   pairIp: { max: 30, windowMs: HOUR },
   /** New invite codes per person. */
   newCode: { max: 5, windowMs: 24 * HOUR },
+  /** Ringing your partner's phone. */
+  ring: { max: 3, windowMs: 10 * MIN },
   /** Wrong current password when changing it or deleting the account. */
   reauth: { max: 5, windowMs: 15 * MIN },
 } satisfies Record<string, Rule>;

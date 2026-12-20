@@ -44,6 +44,8 @@ import { PersonPanel } from "./PersonPanel";
 import { RequestStage } from "./RequestStage";
 import { BackgroundRow, SharingSheet } from "./SharingSheet";
 import { PlacesSheet } from "./PlacesSheet";
+import { ActionsRow, type ActionTile } from "./ActionsRow";
+import { RingOverlay } from "./RingOverlay";
 import { useBackgroundSharing } from "../../hooks/useBackgroundSharing";
 import { usePush } from "../../hooks/usePush";
 import { TOP_BAR_HEIGHT, TopBar } from "./TopBar";
@@ -184,6 +186,24 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
     }
   }, [connection?.status]);
 
+  // "For each other": what you can do for your partner right now.
+  const tiles: ActionTile[] = [];
+  if (connection?.status === "active" && state) {
+    const pn = firstName(connection.partner.name);
+    const out = state.ring?.outgoing;
+    const ringingNow = !!out && !out.stoppedAt && now < new Date(out.until).getTime();
+    const foundLately = !!out?.stoppedAt && now - new Date(out.stoppedAt).getTime() < 5 * 60_000;
+    tiles.push({
+      key: "ring",
+      emoji: ringingNow ? "📳" : foundLately ? "✅" : "🔔",
+      title: ringingNow ? "Ringing…" : `Ring ${pn}`,
+      sub: !connection.sharing.partner.ring ? `${pn} hasn't allowed it` : ringingNow ? "tap to stop" : foundLately ? "found it" : "to find their phone",
+      tone: ringingNow ? "active" : !connection.sharing.partner.ring ? "off" : "plain",
+      label: ringingNow ? `Stop ringing ${pn}'s phone` : `Ring ${pn}'s phone`,
+      onPress: () => (ringingNow ? actions.stopRing() : actions.ring()),
+    });
+  }
+
   const theirSuggestion = connection?.intervalProposal && !connection.intervalProposal.byMe ? connection.intervalProposal : null;
 
   return (
@@ -296,6 +316,11 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
                 background={background.running}
               />
               </View>
+              {tiles.length > 0 && (
+                <Animated.View layout={layout()}>
+                  <ActionsRow tiles={tiles} />
+                </Animated.View>
+              )}
               <Animated.View layout={layout()}>
               <MapCard
                 connection={connection}
@@ -400,6 +425,9 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
               </Animated.View>
               </GestureDetector>
             </Animated.View>
+          )}
+          {connection?.status === "active" && state.ring?.incoming && (
+            <RingOverlay partner={connection.partner} until={state.ring.incoming.until} busy={pending === "ring-stop"} onFound={actions.stopRing} />
           )}
         </>
       )}

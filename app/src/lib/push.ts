@@ -37,6 +37,13 @@ async function createChannels() {
     vibrationPattern: [0, 400, 200, 400, 200, 800],
     lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
   });
+  await Notifications.setNotificationChannelAsync("ring", {
+    name: "Ring my phone",
+    importance: Notifications.AndroidImportance.MAX,
+    sound: "ring.wav",
+    vibrationPattern: [0, 600, 300, 600, 300, 600],
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+  });
   await Notifications.setNotificationChannelAsync("nudges", {
     name: "Nudges",
     importance: Notifications.AndroidImportance.HIGH,
