@@ -4,6 +4,8 @@
 
 Kunect connects exactly two people. Nothing is shared until both say yes. While the connection is on, each partner sees the other's location at an interval they chose together (every 5, 10, 15, 30 or 60 minutes), never continuously. If either partner pauses or disconnects, **both** are told, and the connection only starts again when both agree again.
 
+On top of location, each person can choose to share more about themselves, and the two of you get things to do for each other. Everything is as much as Apple's and Google's store rules allow between two consenting people, and nothing more (see **What Kunect shares, and what it never can** below).
+
 ---
 
 ## What's in this folder
@@ -21,6 +23,42 @@ kunect/
 Kunect always involves **two phones**. Your partner's phone has to send its location somewhere your phone can read it, and a request, a pause or a disconnect has to reach both of you. That "somewhere" is the server in `server/`. It holds the accounts, the connection between two people, the shared locations and the alerts, and it enforces the consent rules. There are no web screens or landing page in it any more; it only answers the app.
 
 The database design is written up in **[server/DATABASE.md](server/DATABASE.md)**.
+
+---
+
+## What Kunect shares, and what it never can
+
+Each extra is switched on by the person it's about, in **What you share** (tap the "You share" strip on the main card). Your partner always sees which ones you share, and you see theirs.
+
+| Signal | What your partner gets | Needs |
+| --- | --- | --- |
+| Location | Your spot at the agreed interval | Always on while connected; pause stops it for both |
+| When Kunect is closed | Sharing keeps going in the background, with Android's "Kunect is sharing" notification and iPhone's blue pill | An app build (not Expo Go) and "Always" location, asked for after an in-app explanation |
+| Battery | Level, charging, one alert when it drops to 15% | Nothing |
+| Movement | Still, walking, running, cycling or driving, and how long you've been at a spot | Motion & Fitness permission if allowed, otherwise GPS speed |
+| Place alerts | "Arrived at Home" / "Left Work" for your saved places | Nothing (worked out from your shares) |
+| Ring my phone | They can make your phone chime for a minute to find it | Nothing |
+
+Things to do for each other (the **For each other** row on home):
+
+- **Ring**: rings your partner's phone if they allowed it. Up to 3 rings in 10 minutes.
+- **Get there safe**: pick a place and about how long; they hear when you set off, when you arrive, and if you're late. You share every minute during the trip only.
+- **Send love**: thinking of you, a hug, a kiss or a wave, each with its own haptic pattern.
+- **SOS**: hold for 2 seconds. Sends your spot and battery even while paused, refreshes it every minute while the app is open, until "I'm safe". It tells your partner, not emergency services.
+
+Also: **Your places** (up to 10, shown on the map), **time together** (counted when your shares put you at the same spot, celebrated when you meet), **push alerts** when the app is closed, and **today's question** (your partner's answer shows once you've answered).
+
+**Never shared, whatever both people agree:** messages, calls, notifications, browsing, other apps or screen time, the camera or microphone, or anything hidden. iOS doesn't allow any app to read these, Google Play allows it only for the default SMS or phone app, and both stores remove apps that hide or record covertly. The Android build blocks the camera and microphone permissions outright.
+
+### Turning on the parts Expo Go can't run
+
+Background sharing and push notifications need an app build of Kunect instead of Expo Go:
+
+1. `cd app && npx eas init` once (signs in to your Expo account and writes the project id into app.json).
+2. `npx eas build --profile development --platform android` (or `ios`), install it, then run `npx expo start --dev-client`.
+3. Change `ios.bundleIdentifier` and `android.package` in app.json (`com.kunect.app` now) to an id you own before publishing.
+
+Before submitting to the stores: Google Play asks for the background location declaration (use "share your location with the person you're connected to, for their safety") and a short video of the in-app explanation; Apple asks you to explain background location in App Review notes. Ringing that breaks through silent with the app closed would need Apple's Critical Alerts entitlement, which you'd apply for; without it, a ring with the app closed is a normal, time-sensitive notification.
 
 ---
 
@@ -110,7 +148,8 @@ To start again from an empty database: `npm run reset` in `server/`.
 2. **Symmetric.** You can only see your partner while they can see you.
 3. **Always visible.** The app always shows whether sharing is on, when your last location went and when the next one is due. There is no hidden tracking mode.
 4. **Easy to stop.** Pause or disconnect is one tap for either person, and both are told.
-5. **Minimal data.** Only the 20 newest points per person are kept, and they're deleted when the connection ends.
+5. **Minimal data.** Only the 20 newest points per person are kept, and they're deleted when the connection ends, along with places, trips, SOS alerts, rings, nudges, time together and answers.
+6. **Your extras are yours.** Battery, movement, place alerts, ringing and background sharing are off until the person they're about turns them on, and the database refuses data a person doesn't share.
 
 These rules are checked in the server code **and** enforced by the database itself (constraints and triggers), so a bug in one place can't break them. See `server/DATABASE.md`.
 
@@ -205,11 +244,19 @@ All endpoints take and return JSON. Everything except sign up and sign in needs 
 | POST | `/api/connection/pause` | `{ paused: boolean }` | Pause or resume sharing for both |
 | POST | `/api/connection/interval` | `{ action: "propose", minutes }` / `{ action: "accept" }` / `{ action: "decline" }` | Suggest, accept, decline or withdraw an interval change |
 | POST | `/api/connection/disconnect` | – | End the connection (both told) |
-| POST | `/api/location` | `{ lat, lng, accuracy }` | Share your location (refused if too early, paused or not connected) |
+| POST | `/api/location` | `{ lat, lng, accuracy, speed?, activity?, battery? }` | Share your location (refused if too early, paused or not connected); extras are kept only if you share them |
 | POST | `/api/notifications/read` | – | Mark all alerts read |
 | POST | `/api/profile` | `{ name?, emoji?, vibe?, mood? }` | Change your name, emoji, color vibe or status line (send `null` to clear one) |
 | POST | `/api/profile/code` | – | Get a new invite code; the old one stops working |
 | DELETE | `/api/blocks` | `{ id }` or `{ all: true }` | Unblock one person or everyone |
+| POST | `/api/sharing` | `{ battery?, motion?, places?, ring?, background? }` | Switch your own extras on or off |
+| POST / DELETE | `/api/push` | `{ token, platform }` / `{ token }` | Register this phone for push alerts (tied to the session) |
+| POST / DELETE | `/api/places` | `{ name, emoji?, lat, lng, radius }` / `{ id }` | Save or remove a place for both of you |
+| POST / DELETE | `/api/ring` | – | Ring your partner's phone / stop a ring |
+| POST / DELETE | `/api/sos` | `{ lat?, lng?, accuracy?, battery? }` / – | Send an SOS (or refresh its spot) / "I'm safe" |
+| POST / DELETE | `/api/trip` | `{ action: "start", placeId \| to: "partner", minutes }` or `{ action: "extend", minutes }` / – | Get there safe |
+| POST | `/api/nudge` | `{ kind: "thinking" \| "hug" \| "kiss" \| "wave" }` | Send a nudge |
+| POST | `/api/question` | `{ answer }` | Answer today's question |
 
 ### Sign-in and pairing protections
 
@@ -243,11 +290,12 @@ Per-address limits need the real address, which a server that phones reach direc
 | `npm run seed` | Add the two demo accounts (safe to run twice) |
 | `npm run reset` | Delete the database |
 | `npm run db:migrate` | Apply and list migrations |
-| `npm run db:check` | 30 checks that the database itself enforces the consent rules |
+| `npm run db:check` | 37 checks that the database itself enforces the consent rules |
+| `npm run check:features` | 136 end-to-end checks of the features above. Start the server with `KUNECT_DATA_DIR` and `KUNECT_PUSH_URL=http://127.0.0.1:3999/push` (the checks stand in for Expo's push service there), and set the same `KUNECT_DATA_DIR` for the checks. |
 | `npm run check:api` | 145 end-to-end API checks. Start the server first with `KUNECT_TRUST_PROXY=1` (so the per-address limits can be checked) on a throwaway database; set `KUNECT_DATA_DIR` for the checks too so the 7-day expiry can be checked. Pass another URL as an argument if needed. |
 | `npm run typecheck` | TypeScript check |
 
-Optional settings: copy `server/.env.example` to `server/.env.local` to set `KUNECT_DATA_DIR` (where the database lives), `PORT`, or `KUNECT_TRUST_PROXY=1` (only behind a reverse proxy, see above).
+Optional settings: copy `server/.env.example` to `server/.env.local` to set `KUNECT_DATA_DIR` (where the database lives), `PORT`, `KUNECT_TRUST_PROXY=1` (only behind a reverse proxy, see above), `KUNECT_PUSH=off` (send no push alerts) or `KUNECT_PUSH_URL` (send them somewhere other than Expo's push service).
 
 **app/**
 
@@ -261,8 +309,9 @@ Optional settings: copy `server/.env.example` to `server/.env.local` to set `KUN
 
 ## Limitations and next steps
 
-- **Sharing happens while the app is open.** Expo Go doesn't allow background location. Kunect shares when an interval is due and the app is on screen, and checks again whenever you come back to it. Background sharing needs a development build (`expo-dev-client`) with `expo-location`'s background task and a visible "sharing on" notification.
-- **Alerts arrive while the app is open.** The app checks for updates every 10 seconds. Push notifications (`expo-notifications`) would need a development build and a push service.
+- **In Expo Go, sharing and alerts happen while the app is open.** Background sharing and push alerts are built, and switch on in an app build (see above).
+- **Arrivals follow the interval.** Place alerts and "together" are worked out from shares, so with a 15-minute interval an arrival is noticed at the next share.
+- **iPhone Focus status** can't be shared: it needs a native Intents extension and Apple's Communication Notifications entitlement.
 - **Plain HTTP on your own network.** Fine for development. For a real deployment, put the server behind HTTPS on a host both phones can reach.
 - **The map** uses Apple Maps on iPhone and Google Maps on Android, as Expo Go provides them, both in a dark style.
 - **No photos yet.** Avatars are an emoji or initials on your chosen color. Photo avatars would need image upload and storage on the server.

@@ -36,6 +36,14 @@ These compile (`tsc` passes), but only some have been seen running:
 - The intro and the sign-in screen were redesigned (DESIGN.md sections 3, 5 and 6) and checked frame by frame in a phone-size web preview; not yet on a phone.
 - Per-address limits only switch on with `KUNECT_TRUST_PROXY=1` behind a reverse proxy.
 
+## Sharing signals and features (branch sharing/signals-and-features, Dec 20)
+
+Ten features, one commit each, listed in README.md under "What Kunect shares, and what it never can": battery and movement, sharing with the app closed, push alerts, places with arrive and leave alerts, ring my phone, SOS, get there safe, nudges, time together and the daily question.
+
+- Server: one module per feature in `server/src/lib/` (signals, places, ring, sos, trips, nudges, together, questions, push), shared helpers moved to `core.ts`. Migrations 0004 to 0013.
+- Checks as of Dec 20: server tsc, `db:check` 37/37, `check:api` 145/145, `check:features` 136/136, `next build`; app tsc and `expo export` for Android and iOS.
+- Not run on a phone or seen in a preview yet. Background sharing and pushes can only be tried in an app build after `npx eas init`.
+
 ## Left to do
 
 1. Check the sheet drag on a phone or in the preview (the sheet's title renders as an `h1` on web).
