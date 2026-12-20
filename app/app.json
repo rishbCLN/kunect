@@ -9,7 +9,8 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Kunect shares your location with your partner at the interval you both agreed on, only while sharing is on."
+        "NSLocationWhenInUseUsageDescription": "Kunect shares your location with your partner at the interval you both agreed on, only while sharing is on.",
+        "NSFaceIDUsageDescription": "Kunect asks for Face ID before you end a trip early, so nobody holding your phone can stop it."
       },
       "bundleIdentifier": "com.kunect.app"
     },
@@ -58,6 +59,12 @@
           "sounds": [
             "./assets/sounds/ring.wav"
           ]
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Kunect asks for Face ID before you end a trip early, so nobody holding your phone can stop it."
         }
       ]
     ],

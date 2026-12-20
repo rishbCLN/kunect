@@ -28,6 +28,14 @@ export type NotificationType =
   | "trip_arrived"
   | "trip_late"
   | "trip_ended"
+  | "trip_check"
+  | "trip_alert"
+  | "trip_fine"
+  | "trip_quiet"
+  | "trip_back"
+  | "trip_battery"
+  | "trip_told"
+  | "sos_quiet"
   | "together"
   | "question_answered";
 
@@ -93,7 +101,25 @@ export interface TripView {
   startedAt: string;
   dueAt: string;
   late: boolean;
+  /** How she's travelling, and the number plate for a cab or auto. */
+  mode: TripMode | null;
+  plate: string | null;
+  battery: number | null;
+  /** Metres from the destination at the first share, and at the newest one. */
+  startDistance: number | null;
+  distance: number | null;
+  lastShareAt: string | null;
+  /** No share for 5 minutes; the partner was told. */
+  quiet: boolean;
+  /** "Everything okay?" waiting on you (your own trip only). */
+  check: { reason: TripCheckReason; askedAt: string; answerBy: string } | null;
+  /** The last alert the partner got about this trip. */
+  alert: { reason: TripAlertReason; at: string } | null;
 }
+
+export type TripMode = "walk" | "cab" | "auto";
+export type TripCheckReason = "late" | "away" | "stopped";
+export type TripAlertReason = TripCheckReason | "help";
 
 export type NudgeKind = "thinking" | "hug" | "kiss" | "wave";
 

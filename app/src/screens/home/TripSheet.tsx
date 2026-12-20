@@ -1,138 +1,258 @@
-// "Get there safe": pick where you're going and about how long it'll take. Your partner is told
-// you're on your way, when you arrive, and if you're late. While it's on, you share every minute.
-import { useState } from "react";
+// Get there safe: plan a trip, or see the one that's on.
+//
+// Planning, top to bottom: where to (a saved place, your partner, or a pin you drop on a map),
+// how you're travelling (Walk, Cab, Auto), the cab or auto's number plate typed onto a plate,
+// and a ruler to set how long it'll take, which starts at Kunect's estimate for that distance
+// and way of travelling. Each part arrives as the one before it is answered, so the sheet grows
+// with her decisions instead of showing everything at once.
+//
+// While a trip is on, the sheet shows the trip card with its controls.
+import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { Button } from "../../components/ui/Button";
 import { PressableScale } from "../../components/ui/PressableScale";
 import { Sheet } from "../../components/ui/Sheet";
 import { Text } from "../../components/ui/Text";
-import { useNow } from "../../hooks/useNow";
-import { clock } from "../../lib/format";
-import { enter } from "../../lib/motion";
+import { distanceMeters, formatDistance } from "../../lib/format";
+import { enter, exit, haptic, layout } from "../../lib/motion";
 import { c, firstName, radius, space } from "../../lib/theme";
-import type { ConnectionView, PlaceView, SharedLocation, TripView } from "../../lib/types";
+import { estimateMinutes, readPlate } from "../../lib/trip";
+import type { ConnectionView, PlaceView, Persona, SharedLocation, TripMode, TripView } from "../../lib/types";
+import { EtaDial } from "./trip/EtaDial";
+import { ModeSwitch } from "./trip/ModeSwitch";
+import { PinPicker } from "./trip/PinPicker";
+import { PlateField } from "./trip/PlateField";
+import { TripCard } from "./trip/TripCard";
 
-const ETAS = [10, 15, 20, 30, 45, 60, 90];
+export type { TripPlan } from "../../hooks/useKunect";
+import type { TripPlan } from "../../hooks/useKunect";
+
+type Dest = { kind: "place"; id: string } | { kind: "partner" } | { kind: "pin" };
+
+function Label({ children }: { children: string }) {
+  return (
+    <Text variant="xs" weight="bold" tone="muted" caps style={styles.label}>
+      {children}
+    </Text>
+  );
+}
 
 export function TripSheet({
   open,
   onClose,
+  me,
   connection,
   places,
+  myLatest,
   partnerLatest,
   trip,
   pending,
+  now,
   onStart,
   onExtend,
   onEnd,
+  onFine,
   onAddPlace,
 }: {
   open: boolean;
   onClose: () => void;
+  me: Persona;
   connection: ConnectionView;
   places: PlaceView[];
+  myLatest: SharedLocation | null;
   partnerLatest: SharedLocation | null;
   trip: TripView | null;
   pending: string | null;
-  onStart: (t: { placeId?: string; to?: "partner"; minutes: number }) => Promise<boolean>;
+  now: number;
+  onStart: (t: TripPlan) => Promise<boolean>;
   onExtend: (minutes: number) => void;
   onEnd: () => void;
+  onFine: () => void;
   onAddPlace: () => void;
 }) {
-  const now = useNow(1000);
   const partner = firstName(connection.partner.name);
-  const [dest, setDest] = useState<string | null>(null); // a place id, or "partner"
-  const [eta, setEta] = useState(20);
+  const [dest, setDest] = useState<Dest | null>(null);
+  const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
+  const [mode, setMode] = useState<TripMode>("cab");
+  const [plate, setPlate] = useState("");
+  const [minutes, setMinutes] = useState(20);
+  const [touched, setTouched] = useState(false);
+
+  // Where the trip ends, as a spot, so Kunect can estimate how long it'll take.
+  const target = useMemo(() => {
+    if (!dest) return null;
+    if (dest.kind === "partner") return partnerLatest;
+    if (dest.kind === "pin") return pin;
+    return places.find((p) => p.id === dest.id) ?? null;
+  }, [dest, pin, places, partnerLatest]);
+  const metres = target && myLatest ? distanceMeters(myLatest, target) : null;
+  const estimate = metres != null ? estimateMinutes(metres, mode) : null;
+
+  // The ruler follows the estimate until she moves it herself.
+  useEffect(() => {
+    if (estimate != null && !touched) setMinutes(estimate);
+  }, [estimate, touched]);
+
+  // A new plan each time the sheet opens.
+  useEffect(() => {
+    if (!open) return;
+    setTouched(false);
+    setPlate("");
+  }, [open]);
 
   if (trip) {
-    const left = new Date(trip.dueAt).getTime() - now;
     return (
       <Sheet open={open} onClose={onClose} title="Get there safe">
-        <Animated.View entering={enter.up()} style={styles.live}>
-          <Text style={styles.big}>{trip.emoji ?? "📍"}</Text>
-          <Text variant="lg" weight="bold" align="center">{`On your way to ${trip.to}`}</Text>
-          <Text mono style={[styles.timer, left < 0 && { color: c.warning }]}>
-            {left >= 0 ? clock(left) : `+${clock(-left)}`}
-          </Text>
-          <Text variant="sm" tone="secondary" align="center">
-            {left >= 0
-              ? `${partner} is told when you arrive. You're sharing every minute until then.`
-              : `${partner} has been told you're running late. Add time if you're fine.`}
-          </Text>
-        </Animated.View>
+        <TripCard trip={trip} traveller={me} mine partnerName={connection.partner.name} now={now} pending={pending} onExtend={onExtend} onEnd={onEnd} onFine={onFine} />
         <View style={styles.row}>
-          {[15, 30, 60].map((m) => (
-            <Button key={m} variant="glass" size="sm" style={styles.flex} disabled={pending !== null} loading={pending === "trip"} onPress={() => onExtend(m)}>
+          {[30, 60].map((m) => (
+            <Button key={m} variant="glass" size="sm" style={styles.flex} disabled={pending !== null} onPress={() => onExtend(m)}>
               {`+${m} min`}
             </Button>
           ))}
         </View>
-        <Button variant="danger" block style={styles.gap} loading={pending === "trip-end"} disabled={pending !== null} onPress={onEnd}>
-          End trip
-        </Button>
+        <Text variant="xs" tone="muted" style={styles.note}>
+          {`Keep Kunect open in the background. Swiping it away stops your trip, and then ${partner} is told your phone went quiet.`}
+        </Text>
       </Sheet>
     );
   }
 
-  const options: Array<{ id: string; emoji: string; name: string; disabled?: boolean }> = [
-    ...places.map((p) => ({ id: p.id, emoji: p.emoji ?? "📍", name: p.name })),
-    { id: "partner", emoji: "💗", name: `To ${partner}`, disabled: !partnerLatest },
+  const plateInfo = readPlate(plate);
+  const plateError = plate.length >= 8 && !plateInfo.valid ? "That doesn't look like a number plate yet." : null;
+  const startSpot = myLatest ?? partnerLatest ?? places[0] ?? null;
+  const ready = !!target && !plateError;
+
+  const options: Array<{ key: string; emoji: string; name: string; sub?: string; dest: Dest; disabled?: boolean }> = [
+    ...places.map((p) => ({
+      key: p.id,
+      emoji: p.emoji ?? "📍",
+      name: p.name,
+      dest: { kind: "place", id: p.id } as Dest,
+      sub: myLatest ? formatDistance(distanceMeters(myLatest, p)) : undefined,
+    })),
+    {
+      key: "partner",
+      emoji: "💗",
+      name: partner,
+      dest: { kind: "partner" },
+      disabled: !partnerLatest,
+      sub: partnerLatest && myLatest ? formatDistance(distanceMeters(myLatest, partnerLatest)) : undefined,
+    },
+    { key: "pin", emoji: "📍", name: "Drop a pin", dest: { kind: "pin" }, disabled: !startSpot },
   ];
+  const isOn = (d: Dest) => !!dest && dest.kind === d.kind && (d.kind !== "place" || (dest.kind === "place" && dest.id === d.id));
+
   return (
     <Sheet open={open} onClose={onClose} title="Get there safe">
-      <Text variant="sm" tone="secondary" style={styles.lead}>
-        {`Tell ${partner} where you're headed. They hear when you arrive, or if you're late. Until then you share every minute.`}
+      <Text tone="secondary" style={styles.lead}>
+        {`For cabs, autos and walks home. ${partner} watches your trip live and is told when you arrive, or if anything looks wrong.`}
       </Text>
-      <Text variant="xs" weight="bold" tone="muted">
-        WHERE TO
-      </Text>
+
+      <Label>Where to</Label>
       <View style={styles.chips}>
-        {options.map((o) => (
-          <PressableScale
-            key={o.id}
-            accessibilityRole="button"
-            accessibilityState={{ selected: dest === o.id, disabled: !!o.disabled }}
-            disabled={o.disabled}
-            onPress={() => setDest(o.id)}
-            style={[styles.chip, dest === o.id && styles.chipOn, o.disabled && styles.dim]}
-          >
-            <Text variant="sm" weight="semibold" tone={dest === o.id ? "onLime" : "default"}>{`${o.emoji} ${o.name}`}</Text>
-          </PressableScale>
+        {options.map((o, i) => (
+          <Animated.View key={o.key} entering={enter.pop(i)}>
+            <PressableScale
+              accessibilityRole="radio"
+              accessibilityState={{ checked: isOn(o.dest), disabled: !!o.disabled }}
+              accessibilityLabel={o.name}
+              disabled={o.disabled}
+              onPress={() => {
+                haptic.select();
+                setDest(o.dest);
+              }}
+              style={[styles.chip, isOn(o.dest) && styles.chipOn, o.disabled && styles.dim]}
+            >
+              <Text style={styles.chipEmoji}>{o.emoji}</Text>
+              <View>
+                <Text variant="sm" weight="bold" tone={isOn(o.dest) ? "onLime" : "default"}>
+                  {o.name}
+                </Text>
+                {o.sub && (
+                  <Text variant="xs" style={{ color: isOn(o.dest) ? "rgba(18,20,10,0.6)" : c.text3 }}>
+                    {o.sub}
+                  </Text>
+                )}
+              </View>
+            </PressableScale>
+          </Animated.View>
         ))}
         <PressableScale accessibilityRole="button" onPress={onAddPlace} style={styles.chip}>
-          <Text variant="sm" weight="semibold" tone="muted">
-            + a place
+          <Text variant="sm" weight="semibold" tone="muted" style={styles.addPlace}>
+            + save a place
           </Text>
         </PressableScale>
       </View>
-      <Text variant="xs" weight="bold" tone="muted" style={styles.gap}>
-        THERE IN ABOUT
-      </Text>
-      <View style={styles.chips}>
-        {ETAS.map((m) => (
-          <PressableScale key={m} accessibilityRole="button" accessibilityState={{ selected: eta === m }} onPress={() => setEta(m)} style={[styles.chip, eta === m && styles.chipOn]}>
-            <Text variant="sm" weight="semibold" tone={eta === m ? "onLime" : "default"}>
-              {m < 60 ? `${m} min` : m === 60 ? "1 h" : "1 h 30"}
+
+      {dest?.kind === "pin" && startSpot && (
+        <Animated.View entering={enter.up()} exiting={exit.fade()} layout={layout()} style={styles.gap}>
+          <PinPicker start={startSpot} onPick={setPin} />
+        </Animated.View>
+      )}
+
+      {dest && (
+        <Animated.View entering={enter.up(0, 60)} layout={layout()} style={styles.gapBig}>
+          <Label>How</Label>
+          <ModeSwitch
+            value={mode}
+            onChange={(m) => {
+              setMode(m);
+              if (m === "walk") setPlate("");
+            }}
+          />
+        </Animated.View>
+      )}
+
+      {dest && mode !== "walk" && (
+        <Animated.View entering={enter.up()} exiting={exit.fade()} layout={layout()} style={styles.gapBig}>
+          <Label>{mode === "cab" ? "The cab's number plate" : "The auto's number plate"}</Label>
+          <PlateField value={plate} onChange={setPlate} error={plateError} />
+        </Animated.View>
+      )}
+
+      {dest && (
+        <Animated.View entering={enter.up(0, 120)} layout={layout()} style={styles.gapBig}>
+          <Label>There in about</Label>
+          <EtaDial
+            value={minutes}
+            estimate={estimate}
+            onChange={(m) => {
+              setTouched(true);
+              setMinutes(m);
+            }}
+          />
+          {metres != null && (
+            <Text variant="xs" tone="muted" style={styles.note}>
+              {`${formatDistance(metres)} away in a straight line, so about ${estimate} min. Drag the ruler if you know better.`}
             </Text>
-          </PressableScale>
-        ))}
-      </View>
-      <Button
-        variant="lime"
-        emoji="🧭"
-        block
-        style={styles.gap}
-        disabled={!dest || (pending !== null && pending !== "trip")}
-        loading={pending === "trip"}
-        onPress={async () => {
-          if (!dest) return;
-          const ok = await onStart(dest === "partner" ? { to: "partner", minutes: eta } : { placeId: dest, minutes: eta });
-          if (ok) setDest(null);
-        }}
-      >
-        {"I'm on my way"}
-      </Button>
+          )}
+        </Animated.View>
+      )}
+
+      <Animated.View layout={layout()} style={styles.gapBig}>
+        <Button
+          variant="lime"
+          size="lg"
+          emoji="🧭"
+          block
+          disabled={!ready || (pending !== null && pending !== "trip")}
+          loading={pending === "trip"}
+          onPress={async () => {
+            if (!dest || !target) return;
+            const base = { minutes, mode, ...(mode !== "walk" && plateInfo.valid ? { plate: plateInfo.clean } : {}) };
+            const plan: TripPlan =
+              dest.kind === "partner" ? { ...base, to: "partner" } : dest.kind === "pin" ? { ...base, pin: { lat: target.lat, lng: target.lng } } : { ...base, placeId: dest.id };
+            if (await onStart(plan)) setDest(null);
+          }}
+        >
+          Start trip
+        </Button>
+        <Text variant="xs" tone="muted" align="center" style={styles.note}>
+          {`Sends ${partner} your spot and battery every minute until you arrive. If you're late, head away or stop for long, Kunect asks you first.`}
+        </Text>
+      </Animated.View>
     </Sheet>
   );
 }
@@ -140,13 +260,25 @@ export function TripSheet({
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   lead: { marginBottom: space[4] },
-  gap: { marginTop: space[4] },
-  live: { alignItems: "center", gap: space[2], paddingVertical: space[4] },
-  big: { fontSize: 48, lineHeight: 58 },
-  timer: { fontSize: 44, lineHeight: 52, color: c.lime },
-  row: { flexDirection: "row", gap: space[2] },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: space[2], marginTop: space[2] },
-  chip: { paddingVertical: space[2], paddingHorizontal: space[3], borderRadius: radius.full, backgroundColor: c.surface3 },
+  label: { marginBottom: space[2] },
+  gap: { marginTop: space[3] },
+  gapBig: { marginTop: space[5] },
+  note: { marginTop: space[2] },
+  row: { flexDirection: "row", gap: space[2], marginTop: space[3] },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space[2],
+    paddingVertical: space[2],
+    paddingLeft: space[2],
+    paddingRight: space[4],
+    borderRadius: radius.full,
+    backgroundColor: c.surface3,
+    minHeight: 44,
+  },
+  chipEmoji: { fontSize: 20, lineHeight: 24, width: 28, textAlign: "center" },
+  addPlace: { paddingLeft: space[2] },
   chipOn: { backgroundColor: c.lime },
   dim: { opacity: 0.4 },
 });

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Vibration } from "react-native";
 import { useToast } from "../components/ui/Toast";
 import { api, ApiError } from "../lib/api";
-import type { NudgeKind, SignalSettings, StateResponse, Vibe } from "../lib/types";
+import type { NudgeKind, SignalSettings, StateResponse, TripMode, Vibe } from "../lib/types";
 import { useAppActive } from "./useAppActive";
 
 const POLL_MS = 10_000;
@@ -40,7 +40,9 @@ export interface KunectActions {
   sendSos: (payload: Record<string, unknown>) => Promise<boolean>;
   /** "I'm safe": ends your SOS. */
   resolveSos: () => Promise<boolean>;
-  startTrip: (trip: { placeId?: string; to?: "partner"; minutes: number }) => Promise<boolean>;
+  startTrip: (trip: TripPlan) => Promise<boolean>;
+  /** "I'm fine" or "Help" on a trip that looks wrong. */
+  answerTrip: (answer: "fine" | "help") => Promise<boolean>;
   extendTrip: (minutes: number) => Promise<boolean>;
   endTrip: () => Promise<boolean>;
   /** Sends a nudge; quick and quiet, no busy state. */
@@ -48,6 +50,15 @@ export interface KunectActions {
   answerQuestion: (answer: string) => Promise<boolean>;
   /** Quietly records whether this phone shares with the app closed (no toast, no busy state). */
   setBackgroundFlag: (on: boolean) => Promise<void>;
+}
+
+export interface TripPlan {
+  placeId?: string;
+  to?: "partner";
+  pin?: { lat: number; lng: number; name?: string };
+  minutes: number;
+  mode: TripMode;
+  plate?: string;
 }
 
 export interface ProfileChanges {
@@ -189,6 +200,8 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
     startTrip: (trip) => run("trip", "/api/trip", { action: "start", ...trip }, "On your way. You'll share every minute until you arrive."),
     extendTrip: (minutes) => run("trip", "/api/trip", { action: "extend", minutes }, `Added ${minutes} minutes`),
     endTrip: () => run("trip-end", "/api/trip", undefined, "Trip ended", "DELETE"),
+    answerTrip: (answer) =>
+      run("trip-answer", "/api/trip", { action: "answer", answer }, answer === "help" ? "Your partner has been told, with where you are" : "Glad you're okay"),
     nudge: async (kind) => {
       try {
         await api("/api/nudge", { kind });

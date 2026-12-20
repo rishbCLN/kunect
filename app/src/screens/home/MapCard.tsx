@@ -34,7 +34,7 @@ interface Point {
 }
 
 /** Google Maps (Android) dark style; Apple Maps on iPhone follows `userInterfaceStyle`. */
-const DARK_MAP = [
+export const DARK_MAP = [
   { elementType: "geometry", stylers: [{ color: "#16141c" }] },
   { elementType: "labels.text.fill", stylers: [{ color: "#8d859b" }] },
   { elementType: "labels.text.stroke", stylers: [{ color: "#0a090e" }] },

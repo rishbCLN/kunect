@@ -434,7 +434,7 @@ function nextShareTime(d: Db, c: ConnectionRow, userId: string): number | null {
 export async function shareLocation(
   userId: string,
   input: { lat: unknown; lng: unknown; accuracy: unknown; speed?: unknown; battery?: unknown; activity?: unknown },
-): Promise<{ sentAt: string; nextShareAt: string }> {
+): Promise<{ sentAt: string; nextShareAt: string; trip: boolean }> {
   // Only real numbers count: Number(null), Number("") and Number(false) are all 0.
   const lat = typeof input.lat === "number" ? input.lat : NaN;
   const lng = typeof input.lng === "number" ? input.lng : NaN;
@@ -451,7 +451,7 @@ export async function shareLocation(
     const next = nextShareTime(d, c, userId);
     const grace = openTrip(d, c.id, userId) ? 10_000 : EARLY_GRACE_MS;
     if (next && now() < next - grace) {
-      throw new ApiError(429, `Kunect shares every ${c.interval_minutes} minutes, so it's too early to send again.`, { nextShareAt: iso(next) });
+      throw new ApiError(429, `Kunect shares every ${c.interval_minutes} minutes, so it's too early to send again.`, { nextShareAt: iso(next), trip: !!openTrip(d, c.id, userId) });
     }
     const sentAt = now();
     const prev = latestPoint(d, c.id, userId);
@@ -481,7 +481,10 @@ export async function shareLocation(
     afterShareForTogether(d, c, userId);
     checkTrips(d, c);
     d.prepare("UPDATE connection_members SET quiet_alert_sent = 0 WHERE connection_id = ? AND user_id = ?").run(c.id, userId);
-    return { sentAt: iso(sentAt), nextShareAt: iso(sentAt + c.interval_minutes * 60_000) };
+    // During a trip the next share is a minute away; `trip` tells a phone sharing in the
+    // background whether its trip is still on (it may have ended by arriving).
+    const tripOn = !!openTrip(d, c.id, userId);
+    return { sentAt: iso(sentAt), nextShareAt: iso(sentAt + (tripOn ? TRIP_SHARE_MS : c.interval_minutes * 60_000)), trip: tripOn };
   });
 }
 

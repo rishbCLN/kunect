@@ -52,6 +52,10 @@ import { PlacesSheet } from "./PlacesSheet";
 import { ActionsRow, type ActionTile } from "./ActionsRow";
 import { RingOverlay } from "./RingOverlay";
 import { TripSheet } from "./TripSheet";
+import { TripCard } from "./trip/TripCard";
+import { CheckOverlay } from "./trip/CheckOverlay";
+import { useTripAnswers } from "../../hooks/useTripAnswers";
+import { confirmIsHer } from "../../lib/trip";
 import { NUDGE, NudgeBurst, NudgeSheet, TogetherBurst } from "./Nudges";
 import { QuestionCard } from "./QuestionCard";
 import { useBackgroundSharing } from "../../hooks/useBackgroundSharing";
@@ -91,15 +95,34 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
     nextShareAt: state?.nextShareAt ?? null,
     clockOffset,
     onShared,
-    extras: connection?.status === "active" ? connection.sharing.mine : null,
+    // A trip always sends battery with each share: she's told so when she starts one.
+    extras: connection?.status === "active" ? (state?.trips?.mine ? { ...connection.sharing.mine, battery: true } : connection.sharing.mine) : null,
   });
 
   const background = useBackgroundSharing({
     connection,
     nextShareAt: state?.nextShareAt ?? null,
     tripUntil: state?.trips?.mine ? new Date(new Date(state.trips.mine.dueAt).getTime() + 6 * 3600_000).toISOString() : null,
+    trip: state?.trips?.mine ? { to: state.trips.mine.to } : null,
     setFlag: actions.setBackgroundFlag,
   });
+
+  // "I'm fine" / "Help" pressed on the notification itself.
+  useTripAnswers({ ready: !!state?.trips?.mine, onAnswer: (a) => actions.answerTrip(a) });
+
+  // Ending a trip early (or pausing, which ends it) asks for Face ID or the passcode first, so
+  // someone holding her phone can't quietly stop it.
+  const endTrip = useCallback(async () => {
+    if (!(await confirmIsHer("End your trip"))) return false;
+    return actions.endTrip();
+  }, [actions]);
+  const setPaused = useCallback(
+    async (paused: boolean) => {
+      if (paused && state?.trips?.mine && !(await confirmIsHer("Pausing ends your trip"))) return false;
+      return actions.setPaused(paused);
+    },
+    [actions, state?.trips?.mine],
+  );
 
   const push = usePush({ signedIn: !!state, connected: connection?.status === "active", onPush: refresh });
 
@@ -374,15 +397,29 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
               )}
               {state.trips?.partner && (
                 <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
-                  <Banner
-                    tone={state.trips.partner.late ? "warning" : "info"}
-                    emoji={state.trips.partner.late ? "⏰" : "🧭"}
-                    title={`${firstName(connection.partner.name)} is on the way to ${state.trips.partner.to}`}
-                  >
-                    {state.trips.partner.late
-                      ? `They expected to be there ${Math.max(1, Math.round((now - new Date(state.trips.partner.dueAt).getTime()) / 60_000))} min ago. Their latest spot is on the map.`
-                      : `Expected in about ${Math.max(1, Math.round((new Date(state.trips.partner.dueAt).getTime() - now) / 60_000))} min. You'll be told when they arrive.`}
-                  </Banner>
+                  <TripCard
+                    trip={state.trips.partner}
+                    traveller={connection.partner}
+                    mine={false}
+                    partnerName={state.me.name}
+                    now={now}
+                    onDirections={state.partnerLatest ? () => openInMaps(state.partnerLatest!.lat, state.partnerLatest!.lng, connection.partner.name) : undefined}
+                  />
+                </Animated.View>
+              )}
+              {state.trips?.mine && (
+                <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
+                  <TripCard
+                    trip={state.trips.mine}
+                    traveller={state.me}
+                    mine
+                    partnerName={connection.partner.name}
+                    now={now}
+                    pending={pending}
+                    onExtend={actions.extendTrip}
+                    onEnd={endTrip}
+                    onFine={() => actions.answerTrip("fine")}
+                  />
                 </Animated.View>
               )}
               {mySos && (
@@ -448,7 +485,7 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
                 problem={problem}
                 onRetryLocation={retry}
                 pending={pending}
-                onPause={actions.setPaused}
+                onPause={setPaused}
                 onDisconnect={actions.disconnect}
                 onSharing={() => setSharingOpen(true)}
                 background={background.running}
@@ -553,11 +590,14 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
             <TripSheet
               open={tripOpen}
               onClose={() => setTripOpen(false)}
+              me={state.me}
               connection={connection}
               places={state.places}
+              myLatest={state.myLatest}
               partnerLatest={state.partnerLatest}
               trip={state.trips?.mine ?? null}
               pending={pending}
+              now={now}
               onStart={async (t) => {
                 const ok = await actions.startTrip(t);
                 if (ok) setTripOpen(false);
@@ -565,8 +605,9 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
               }}
               onExtend={actions.extendTrip}
               onEnd={async () => {
-                if (await actions.endTrip()) setTripOpen(false);
+                if (await endTrip()) setTripOpen(false);
               }}
+              onFine={() => actions.answerTrip("fine")}
               onAddPlace={() => {
                 setTripOpen(false);
                 setPlacesOpen(true);
@@ -606,6 +647,15 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
               </Animated.View>
               </GestureDetector>
             </Animated.View>
+          )}
+          {connection?.status === "active" && state.trips?.mine?.check && (
+            <CheckOverlay
+              trip={state.trips.mine}
+              partner={connection.partner.name}
+              busy={pending}
+              onFine={() => actions.answerTrip("fine")}
+              onHelp={() => actions.answerTrip("help")}
+            />
           )}
           {connection?.status === "active" && state.ring?.incoming && (
             <RingOverlay partner={connection.partner} until={state.ring.incoming.until} busy={pending === "ring-stop"} onFound={actions.stopRing} />

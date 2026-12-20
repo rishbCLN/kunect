@@ -29,6 +29,8 @@ export interface BackgroundPlan {
   motion: boolean;
   /** During a trip, shares go every minute until you arrive (see Get there safe). */
   tripUntil?: string | null;
+  /** Whether she also wants sharing while closed outside trips ("Always" on). */
+  backgroundWanted?: boolean;
 }
 
 export type BackgroundSupport = "ok" | "expo-go" | "unsupported";
@@ -87,23 +89,47 @@ export async function askForAlways(): Promise<boolean> {
   return bg.granted;
 }
 
-/** Starts (or restarts, to update the notification's words) sharing with the app closed. */
-export async function startBackground(partner: string, intervalMinutes: number): Promise<void> {
+/** True if the phone allows location while Kunect is open: all a trip needs. */
+export async function hasForegroundPermission(): Promise<boolean> {
+  try {
+    return (await Location.getForegroundPermissionsAsync()).granted;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Starts (or restarts, to update the notification's words) sharing with the app closed.
+ *
+ * With `trip`, it's a trip's session: every minute, for that trip only. It needs only "While
+ * using" location, because it starts while Kunect is on screen: Android runs it as a location
+ * foreground service with its notification, and iPhone keeps it going behind its blue location
+ * pill. Neither needs "Always" or Google Play's background-location declaration. Both platforms
+ * refuse to start it from the background, so call this only while the app is open.
+ */
+export async function startBackground(partner: string, intervalMinutes: number, trip?: { to: string } | null): Promise<void> {
   if (await isSharingInBackground()) await Location.stopLocationUpdatesAsync(BACKGROUND_TASK);
   await Location.startLocationUpdatesAsync(BACKGROUND_TASK, {
-    accuracy: Location.Accuracy.Balanced,
+    accuracy: trip ? Location.Accuracy.High : Location.Accuracy.Balanced,
     // Android: ask for a fix about once a share. iPhone ignores this and reports as you move.
-    timeInterval: Math.max(60_000, (intervalMinutes * 60_000) / 2),
+    timeInterval: trip ? 30_000 : Math.max(60_000, (intervalMinutes * 60_000) / 2),
     distanceInterval: 0,
     showsBackgroundLocationIndicator: true,
     pausesUpdatesAutomatically: false,
-    activityType: Location.ActivityType.Other,
-    foregroundService: {
-      notificationTitle: "Kunect is sharing your location",
-      notificationBody: `With ${partner}, every ${intervalMinutes === 60 ? "hour" : `${intervalMinutes} min`}. Open Kunect to pause or stop.`,
-      notificationColor: "#FF3D8B",
-      killServiceOnDestroy: false,
-    },
+    activityType: trip ? Location.ActivityType.OtherNavigation : Location.ActivityType.Other,
+    foregroundService: trip
+      ? {
+          notificationTitle: `Sharing your trip to ${trip.to}`,
+          notificationBody: `${partner} sees where you are every minute until you arrive. Swiping Kunect away stops it.`,
+          notificationColor: "#C8FF4D",
+          killServiceOnDestroy: false,
+        }
+      : {
+          notificationTitle: "Kunect is sharing your location",
+          notificationBody: `With ${partner}, every ${intervalMinutes === 60 ? "hour" : `${intervalMinutes} min`}. Open Kunect to pause or stop.`,
+          notificationColor: "#FF3D8B",
+          killServiceOnDestroy: false,
+        },
   });
 }
 
@@ -118,11 +144,13 @@ export async function backgroundShare(locations: Location.LocationObject[]): Pro
   const plan = await readPlan();
   if (!plan) return;
   const tripping = plan.tripUntil && Date.now() < new Date(plan.tripUntil).getTime();
-  if (!tripping && plan.nextShareAt && Date.now() < new Date(plan.nextShareAt).getTime() - EARLY_MS) return;
+  // A trip's shares go every minute; the server says exactly when the next is due.
+  if (plan.nextShareAt && Date.now() < new Date(plan.nextShareAt).getTime() - (tripping ? 10_000 : EARLY_MS)) return;
   await loadSaved();
   const token = sessionToken();
   if (!token) return;
-  const [battery, activity] = await Promise.all([plan.battery ? readBattery() : null, plan.motion ? readActivity() : null]);
+  // A trip always sends battery: she's told so when she starts one.
+  const [battery, activity] = await Promise.all([plan.battery || tripping ? readBattery() : null, plan.motion ? readActivity() : null]);
   try {
     const res = await fetch(`${currentServer()}/api/location`, {
       method: "POST",
@@ -136,9 +164,16 @@ export async function backgroundShare(locations: Location.LocationObject[]): Pro
         ...(battery ? { battery } : {}),
       }),
     });
-    const data = (await res.json().catch(() => ({}))) as { nextShareAt?: string };
+    const data = (await res.json().catch(() => ({}))) as { nextShareAt?: string; trip?: boolean };
     // Sent (200) or too early (429): either way the server says when the next one is due.
     if (data.nextShareAt) await savePlan({ ...plan, nextShareAt: data.nextShareAt });
+    // The trip ended while Kunect was closed (she arrived): stop the trip's session, unless she
+    // also shares while closed outside trips, in which case it carries on at her interval.
+    if (data.trip === false && plan.tripUntil) {
+      if (plan.backgroundWanted) await savePlan({ ...plan, nextShareAt: data.nextShareAt ?? plan.nextShareAt, tripUntil: null });
+      else await stopBackground();
+      return;
+    }
     // Signed out, disconnected or paused: stop, so the notification never says "sharing" while
     // nothing is, and tell the partner's screen. Opening the app decides again.
     if (res.status === 401 || res.status === 409) {
