@@ -19,7 +19,11 @@ export type NotificationType =
   | "interval_accepted"
   | "interval_declined"
   | "quiet"
-  | "battery_low";
+  | "battery_low"
+  | "place_arrived"
+  | "place_left"
+  | "place_added"
+  | "place_removed";
 
 export interface AppNotification {
   id: string;
@@ -73,6 +77,22 @@ export interface SignalSettings {
   motion: boolean;
   /** This person's phone also shares while Kunect is closed (with the phone's own indicator). */
   background: boolean;
+  /** The partner is told when this person arrives at or leaves a saved place. */
+  places: boolean;
+}
+
+/** A place the two of you saved. Who's there is shown only for people who share place alerts. */
+export interface PlaceView {
+  id: string;
+  name: string;
+  emoji: string | null;
+  lat: number;
+  lng: number;
+  radius: number;
+  byMe: boolean;
+  createdAt: string;
+  /** When each of you got there, if you're there now (and share place alerts). */
+  hereSince: { me: string | null; partner: string | null };
 }
 
 /** What a person's latest share says about them, limited to what they chose to share. */
@@ -108,6 +128,8 @@ export interface StateResponse {
   /** What your partner sees about you, and what you see about them (empty while paused). */
   mySignals: Signals | null;
   partnerSignals: Signals | null;
+  /** Places the two of you saved (while connected). */
+  places: PlaceView[];
   /** When the server will accept your next location (null = right away). */
   nextShareAt: string | null;
   notifications: Omit<AppNotification, "userId">[];

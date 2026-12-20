@@ -80,10 +80,15 @@ check("alerts must be of a known kind", () => db.prepare("INSERT INTO notificati
 check("a profile vibe must be one of the set", () => db.prepare("UPDATE users SET vibe = 'plaid' WHERE id = 'b'").run(), { rejects: true });
 check("a status line is at most 40 characters", () => db.prepare("UPDATE users SET mood = ? WHERE id = 'b'").run("x".repeat(41)), { rejects: true });
 
+check("someone outside the connection can't add a place to it", () =>
+  db.prepare("INSERT INTO places (id, connection_id, created_by, name, lat, lng, radius_m, created_at) VALUES ('px', 'ab', 'c', 'X', 1, 1, 100, ?)").run(t), { rejects: true });
+db.prepare("INSERT INTO places (id, connection_id, created_by, name, lat, lng, radius_m, created_at) VALUES ('home', 'ab', 'a', 'Home', 1, 1, 100, ?)").run(t);
+check("no presence at a place for someone who doesn't share place alerts", () =>
+  db.prepare("INSERT INTO place_presence VALUES ('home', 'b', ?)").run(t), { rejects: true });
 db.prepare("INSERT INTO interval_proposals VALUES ('ab', 'a', 30, ?)").run(t);
 check("ending a connection", () => db.prepare("UPDATE connections SET status = 'ended', ended_at = ?, ended_by = 'a', end_reason = 'disconnected' WHERE id = 'ab'").run(t), { rejects: false });
-const left = db.prepare("SELECT (SELECT count(*) FROM locations WHERE connection_id = 'ab') + (SELECT count(*) FROM interval_proposals WHERE connection_id = 'ab')").pluck().get();
-check(`ending deletes every shared location and suggestion (left ${left})`, () => { if (left !== 0) throw new Error(String(left)); }, { rejects: false });
+const left = db.prepare("SELECT (SELECT count(*) FROM locations WHERE connection_id = 'ab') + (SELECT count(*) FROM interval_proposals WHERE connection_id = 'ab') + (SELECT count(*) FROM places WHERE connection_id = 'ab')").pluck().get();
+check(`ending deletes every shared location, suggestion and place (left ${left})`, () => { if (left !== 0) throw new Error(String(left)); }, { rejects: false });
 check("an ended connection can't come back", () => activate("ab"), { rejects: true });
 check("after it ends, both are free to connect again", () => connect("bc", "b", "c"), { rejects: false });
 

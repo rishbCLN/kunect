@@ -89,7 +89,7 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
 {
   const { A, B, conn, ids } = await pair("Sig", "Nal");
   const sA = await state(A);
-  const off = { battery: false, motion: false, background: false };
+  const off = { battery: false, motion: false, background: false, places: false };
   ok("signals start off for both", sA.connection.sharing, { mine: off, partner: off });
   ok("a garbled switch is refused", await status("/api/sharing", { token: A, body: { battery: "yes" } }), 400);
   ok("an empty change is refused", await status("/api/sharing", { token: A, body: {} }), 400);
@@ -100,8 +100,8 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
   ok("nor stored", file.prepare("SELECT battery_pct, speed_mps FROM locations WHERE user_id = ?").get(ids.A), { battery_pct: null, speed_mps: null });
 
   const on = await call("/api/sharing", { token: A, body: { battery: true, motion: true } });
-  ok("turn battery and movement on", [on.status, on.body.sharing], [200, { battery: true, motion: true, background: false }]);
-  ok("the partner sees what you share", (await state(B)).connection.sharing.partner, { battery: true, motion: true, background: false });
+  ok("turn battery and movement on", [on.status, on.body.sharing], [200, { battery: true, motion: true, background: false, places: false }]);
+  ok("the partner sees what you share", (await state(B)).connection.sharing.partner, { battery: true, motion: true, background: false, places: false });
   age(conn, ids.A, 15 * MIN);
   await share(A, { lat: 12.97, lng: 77.59, speed: 12.34, battery: { level: 0.64, charging: true } });
   const pB = (await state(B)).partnerSignals;
@@ -159,6 +159,69 @@ const lastAlert = async (token) => (await state(token)).notifications[0];
   await call("/api/connection/pause", { token: B, body: { paused: true } });
   ok("nothing about the partner while paused", (await state(B)).partnerSignals, null);
   await call("/api/connection/pause", { token: B, body: { paused: false } });
+}
+
+// ---------------------------------------------------------------------------
+// Places: arrive and leave alerts, only about someone who shares them
+// ---------------------------------------------------------------------------
+{
+  const { A, B, conn, ids } = await pair("Pla", "Ces");
+  const HOME = { lat: 12.9716, lng: 77.5946 };
+  const away = { lat: 12.99, lng: 77.62 }; // about 3.5 km off
+  ok("a place needs a name", await status("/api/places", { token: A, body: { ...HOME, name: " ", radius: 200 } }), 400);
+  ok("only the offered sizes", await status("/api/places", { token: A, body: { ...HOME, name: "Home", radius: 7 } }), 400);
+  ok("one emoji, not words", await status("/api/places", { token: A, body: { ...HOME, name: "Home", emoji: "house", radius: 200 } }), 400);
+  ok("needs a connection", await status("/api/places", { token: await signup("Lone"), body: { ...HOME, name: "Home", radius: 200 } }), 409);
+  const added = await call("/api/places", { token: A, body: { ...HOME, name: "Home", emoji: "🏠", radius: 200 } });
+  ok("save a place", added.status, 200);
+  ok("the partner is told", (await lastAlert(B))?.type, "place_added");
+  ok("both see it", [(await state(A)).places.length, (await state(B)).places[0]?.name], [1, "Home"]);
+  ok("no two places with one name", await status("/api/places", { token: B, body: { ...HOME, name: "home", radius: 100 } }), 409);
+
+  // A shares nothing about places yet: moving in and out says nothing.
+  await share(A, away);
+  age(conn, ids.A, 15 * MIN);
+  await share(A, HOME);
+  ok("no alert about someone who doesn't share place alerts", (await state(B)).notifications.some((x) => x.type === "place_arrived"), false);
+  ok("nor is their presence kept", file.prepare("SELECT count(*) FROM place_presence WHERE user_id = ?").pluck().get(ids.A), 0);
+
+  // Turning it on while already home doesn't announce an arrival.
+  await call("/api/sharing", { token: A, body: { places: true } });
+  ok("already there when switched on: no arrival", (await state(B)).notifications.some((x) => x.type === "place_arrived"), false);
+  ok("but the partner sees they're there", typeof (await state(B)).places[0].hereSince.partner, "string");
+
+  age(conn, ids.A, 15 * MIN);
+  await share(A, away);
+  ok("leaving is announced", (await lastAlert(B))?.message, "Pla left 🏠 Home.");
+  age(conn, ids.A, 15 * MIN);
+  await share(A, { lat: HOME.lat + 0.0025, lng: HOME.lng }); // ~280 m: outside a 200 m place
+  ok("near but outside isn't an arrival", (await lastAlert(B))?.type, "place_left");
+  age(conn, ids.A, 15 * MIN);
+  await share(A, { lat: HOME.lat + 0.0005, lng: HOME.lng });
+  ok("arriving is announced", (await lastAlert(B))?.message, "Pla arrived at 🏠 Home.");
+  age(conn, ids.A, 15 * MIN);
+  await share(A, { lat: HOME.lat + 0.0022, lng: HOME.lng }); // ~245 m: past the edge but inside the margin
+  ok("a share just past the edge doesn't flip to left", (await lastAlert(B))?.type, "place_arrived");
+  age(conn, ids.A, 15 * MIN);
+  await share(A, { ...away, accuracy: 3000 });
+  ok("a very blurry fix doesn't count as leaving", (await lastAlert(B))?.type, "place_arrived");
+
+  // While paused, nobody's place shows.
+  await call("/api/connection/pause", { token: A, body: { paused: true } });
+  ok("paused: the partner's place is hidden", (await state(B)).places[0].hereSince.partner, null);
+  await call("/api/connection/pause", { token: A, body: { paused: false } });
+
+  // Switching it off forgets where they are.
+  await call("/api/sharing", { token: A, body: { places: false } });
+  ok("place alerts off: presence forgotten", (await state(B)).places[0].hereSince.partner, null);
+
+  ok("either of you can remove a place", await status("/api/places", { token: B, method: "DELETE", body: { id: added.body.id } }), 200);
+  ok("and the other is told", (await lastAlert(A))?.type, "place_removed");
+  ok("an unknown place", await status("/api/places", { token: B, method: "DELETE", body: { id: "nope" } }), 404);
+  for (let i = 0; i < 10; i++) await call("/api/places", { token: A, body: { lat: 10 + i, lng: 70, name: `P${i}`, radius: 100 } });
+  ok("at most 10 places", await status("/api/places", { token: A, body: { lat: 1, lng: 1, name: "Eleven", radius: 100 } }), 409);
+  await call("/api/connection/disconnect", { token: A, body: {} });
+  ok("ending the connection deletes its places", file.prepare("SELECT count(*) FROM places WHERE connection_id = ?").pluck().get(conn), 0);
 }
 
 // ---------------------------------------------------------------------------

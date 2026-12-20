@@ -32,6 +32,12 @@ export const SHARING_ROWS: RowSpec[] = [
     body: (p) => `Your battery level and whether it's charging, with each share. ${p} is told once if it drops to 15%, so a quiet phone isn't a worry.`,
   },
   {
+    key: "places",
+    emoji: "🏡",
+    title: "Place alerts",
+    body: (p) => `${p} gets an alert when you arrive at or leave one of your saved places, and sees which one you're at.`,
+  },
+  {
     key: "motion",
     emoji: "🚶",
     title: "Movement",

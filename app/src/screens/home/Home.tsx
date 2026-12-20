@@ -43,6 +43,7 @@ import { NowCard } from "./NowCard";
 import { PersonPanel } from "./PersonPanel";
 import { RequestStage } from "./RequestStage";
 import { BackgroundRow, SharingSheet } from "./SharingSheet";
+import { PlacesSheet } from "./PlacesSheet";
 import { useBackgroundSharing } from "../../hooks/useBackgroundSharing";
 import { usePush } from "../../hooks/usePush";
 import { TOP_BAR_HEIGHT, TopBar } from "./TopBar";
@@ -65,6 +66,7 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
   const [intervalOpen, setIntervalOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [sharingOpen, setSharingOpen] = useState(false);
+  const [placesOpen, setPlacesOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const now = useNow(15_000) + clockOffset.current;
 
@@ -178,6 +180,7 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
     if (connection?.status !== "active") {
       setIntervalOpen(false);
       setSharingOpen(false);
+      setPlacesOpen(false);
     }
   }, [connection?.status]);
 
@@ -238,6 +241,7 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
                 onInterval={() => setIntervalOpen(true)}
                 onProfile={openProfile}
                 partnerSignals={state.partnerSignals}
+                places={state.places}
               />
               {push.offer && (
                 <Animated.View entering={enter.down()} exiting={exit.up()} layout={layout()}>
@@ -293,7 +297,15 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
               />
               </View>
               <Animated.View layout={layout()}>
-              <MapCard connection={connection} me={state.me} myLatest={state.myLatest} partnerLatest={state.partnerLatest} now={now} />
+              <MapCard
+                connection={connection}
+                me={state.me}
+                myLatest={state.myLatest}
+                partnerLatest={state.partnerLatest}
+                now={now}
+                places={state.places}
+                onPlaces={() => setPlacesOpen(true)}
+              />
               </Animated.View>
               <Animated.View layout={layout()}>
               <ForYou
@@ -353,6 +365,20 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
                 if (key === "motion" && value) await askForActivity();
                 actions.setSharing({ [key]: value });
               }}
+            />
+          )}
+          {connection?.status === "active" && (
+            <PlacesSheet
+              open={placesOpen}
+              onClose={() => setPlacesOpen(false)}
+              connection={connection}
+              places={state.places}
+              myLatest={state.myLatest}
+              partnerLatest={state.partnerLatest}
+              pending={pending}
+              onAdd={actions.addPlace}
+              onRemove={actions.removePlace}
+              onTurnOnAlerts={() => actions.setSharing({ places: true })}
             />
           )}
           {profileOpen && (

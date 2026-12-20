@@ -30,6 +30,8 @@ export interface KunectActions {
   signOutEverywhere: () => Promise<boolean>;
   /** Turns your own extras (battery, movement, ...) on or off. */
   setSharing: (changes: Partial<SignalSettings>) => Promise<boolean>;
+  addPlace: (place: { name: string; emoji: string | null; lat: number; lng: number; radius: number }) => Promise<boolean>;
+  removePlace: (id: string) => Promise<boolean>;
   /** Quietly records whether this phone shares with the app closed (no toast, no busy state). */
   setBackgroundFlag: (on: boolean) => Promise<void>;
 }
@@ -162,6 +164,8 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
       const key = Object.keys(changes)[0];
       return run(`sharing:${key}`, "/api/sharing", changes);
     },
+    addPlace: (place) => run("place", "/api/places", place, `Saved ${place.emoji ?? ""} ${place.name}`.replace("  ", " ")),
+    removePlace: (id) => run(`place:${id}`, "/api/places", { id }, "Place removed", "DELETE"),
     setBackgroundFlag: async (on) => {
       try {
         await api("/api/sharing", { background: on });

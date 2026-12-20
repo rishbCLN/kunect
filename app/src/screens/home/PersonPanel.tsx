@@ -15,7 +15,7 @@ import { useNow } from "../../hooks/useNow";
 import { distanceMeters, formatDistance, intervalLabel, timeAgo } from "../../lib/format";
 import { c, firstName, space, VIBE, vibeOf } from "../../lib/theme";
 import { batteryEmoji, hereFor, MOTION } from "../../lib/signals";
-import type { ConnectionView, PublicUser, SharedLocation, Signals } from "../../lib/types";
+import type { ConnectionView, PlaceView, PublicUser, SharedLocation, Signals } from "../../lib/types";
 
 const BUBBLE = 76;
 
@@ -68,8 +68,10 @@ export function PersonPanel({
   onInterval,
   onProfile,
   partnerSignals,
+  places,
 }: {
   partnerSignals: Signals | null;
+  places: PlaceView[];
   me: PublicUser;
   connection: ConnectionView;
   myLatest: SharedLocation | null;
@@ -90,6 +92,7 @@ export function PersonPanel({
   const remaining = nextShareAt ? Math.max(0, new Date(nextShareAt).getTime() - now) : 0;
   const mins = Math.ceil(remaining / 60_000);
   const still = !!paused || (hasProblem && !locating);
+  const partnerAt = places.find((x) => x.hereSince.partner) ?? null;
   const distance = myLatest && partnerLatest ? formatDistance(distanceMeters(myLatest, partnerLatest)) : null;
 
   let ringText: string;
@@ -147,6 +150,20 @@ export function PersonPanel({
           tone={p.mood ? "brand" : "muted"}
           label={`${p.name}${p.mood ? `, status: ${p.mood}` : ""}`}
         />
+        {partnerAt && (
+          <Item
+            i={2}
+            top={
+              <Bubble colors={[c.lime, "#2BD67B"]}>
+                <Text style={styles.motion}>{partnerAt.emoji ?? "📍"}</Text>
+              </Bubble>
+            }
+            line1={`at ${partnerAt.name}`}
+            line2={hereFor(partnerAt.hereSince.partner, now) ?? "now"}
+            tone="lime"
+            label={`${p.name} is at ${partnerAt.name}`}
+          />
+        )}
         {partnerSignals?.battery && (
           <Item
             i={2}

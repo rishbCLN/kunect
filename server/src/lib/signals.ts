@@ -8,7 +8,8 @@
  * shares), the way Life360 and Find My infer "driving".
  */
 import { iso, tx, type Db } from "./db";
-import { latestPoint, nameOf, notify, partnerOf, requireActive, type ConnectionRow, type LocationRow } from "./core";
+import { distance, latestPoint, nameOf, notify, partnerOf, requireActive, type ConnectionRow, type LocationRow } from "./core";
+import { seedPresence } from "./places";
 import { ApiError } from "./errors";
 import { ACTIVITIES, type Activity, type Motion, type SignalSettings, type Signals } from "./types";
 
@@ -23,12 +24,14 @@ export interface MemberRow {
   share_battery: number;
   share_motion: number;
   share_background: number;
+  share_places: number;
 }
 
 const SETTING_COLUMNS: Record<keyof SignalSettings, keyof MemberRow> = {
   battery: "share_battery",
   motion: "share_motion",
   background: "share_background",
+  places: "share_places",
 };
 
 export function memberRow(d: Db, connectionId: string, userId: string): MemberRow {
@@ -36,15 +39,16 @@ export function memberRow(d: Db, connectionId: string, userId: string): MemberRo
     share_battery: 0,
     share_motion: 0,
     share_background: 0,
+    share_places: 0,
   };
 }
 
 export function settingsOf(row: MemberRow): SignalSettings {
-  return { battery: row.share_battery === 1, motion: row.share_motion === 1, background: row.share_background === 1 };
+  return { battery: row.share_battery === 1, motion: row.share_motion === 1, background: row.share_background === 1, places: row.share_places === 1 };
 }
 
 /**
- * Turns your own signals on or off: { battery?, motion?, background? }, each true or false.
+ * Turns your own signals on or off: { battery?, motion?, background?, places? }, each true or false.
  * background is set by the phone itself when it starts or stops sharing with the app closed.
  */
 export async function updateSharing(userId: string, input: Record<string, unknown>): Promise<SignalSettings> {
@@ -58,9 +62,12 @@ export async function updateSharing(userId: string, input: Record<string, unknow
   if (changes.length === 0) throw new ApiError(400, "Nothing to change.");
   return tx((d) => {
     const c = requireActive(d, userId);
+    const before = memberRow(d, c.id, userId);
     for (const [column, value] of changes) {
       d.prepare(`UPDATE connection_members SET ${column} = ? WHERE connection_id = ? AND user_id = ?`).run(value, c.id, userId);
     }
+    // Turning place alerts on notes where you already are, so it doesn't announce an "arrival".
+    if (!before.share_places && memberRow(d, c.id, userId).share_places) seedPresence(d, c, userId);
     return settingsOf(memberRow(d, c.id, userId));
   });
 }
@@ -90,12 +97,6 @@ export function readSignals(input: { battery?: unknown; speed?: unknown; activit
   return { batteryPct, charging, speed, activity };
 }
 
-export function distance(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
-  const R = 6371e3;
-  const rad = (x: number) => (x * Math.PI) / 180;
-  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
 
 /** The speed to store with a share: the GPS's, or one worked out from the share before. */
 export function speedFor(sig: SignalInput, prev: LocationRow | undefined, point: { lat: number; lng: number }, at: number): number | null {

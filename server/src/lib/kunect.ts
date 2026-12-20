@@ -31,8 +31,9 @@ import {
   type ConnectionRow,
   type UserRow,
 } from "./core";
+import { afterShareForPlaces, placesFor } from "./places";
 import { afterShare, memberRow, readSignals, settingsOf, signalsFor, speedFor } from "./signals";
-import { ALLOWED_INTERVALS, DEFAULT_INTERVAL, VIBES, type NotificationType, type SharedLocation, type Signals, type StateResponse } from "./types";
+import { ALLOWED_INTERVALS, DEFAULT_INTERVAL, VIBES, type NotificationType, type PlaceView, type SharedLocation, type Signals, type StateResponse } from "./types";
 
 export type { UserRow } from "./core";
 
@@ -465,6 +466,7 @@ export async function shareLocation(
       settings.motion ? sig.activity : null,
     );
     afterShare(d, c, userId, prev, sig, settings.battery);
+    afterShareForPlaces(d, c, userId, point, accuracy, sentAt);
     d.prepare("UPDATE connection_members SET quiet_alert_sent = 0 WHERE connection_id = ? AND user_id = ?").run(c.id, userId);
     return { sentAt: iso(sentAt), nextShareAt: iso(sentAt + c.interval_minutes * 60_000) };
   });
@@ -511,6 +513,7 @@ export async function getState(userId: string): Promise<StateResponse> {
     let partnerLatest: SharedLocation | null = null;
     let mySignals: Signals | null = null;
     let partnerSignals: Signals | null = null;
+    let places: PlaceView[] = [];
     let nextShareAt: string | null = null;
 
     if (c && c.status !== "ended") {
@@ -544,6 +547,7 @@ export async function getState(userId: string): Promise<StateResponse> {
         myLatest = toShared(latestPoint(d, c.id, userId));
         // You only ever see your partner while sharing is on for both of you.
         mySignals = signalsFor(d, c, userId);
+        places = placesFor(d, c, userId);
         if (!c.paused_by) {
           partnerLatest = toShared(latestPoint(d, c.id, partnerId));
           partnerSignals = signalsFor(d, c, partnerId);
@@ -570,7 +574,7 @@ export async function getState(userId: string): Promise<StateResponse> {
         .all(userId) as UserRow[]
     ).map((u) => ({ ...toPersona(u), mood: null }));
 
-    return { serverTime: iso(now()), me: toPublic(me), connection, myLatest, partnerLatest, mySignals, partnerSignals, nextShareAt, notifications, unreadCount, blocked };
+    return { serverTime: iso(now()), me: toPublic(me), connection, myLatest, partnerLatest, mySignals, partnerSignals, places, nextShareAt, notifications, unreadCount, blocked };
   });
 }
 
