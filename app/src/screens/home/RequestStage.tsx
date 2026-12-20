@@ -1,7 +1,8 @@
 // A pending request, seen by the person who sent it or by the person who got it.
 import { useEffect } from "react";
-import { StyleSheet, View } from "react-native";
-import Animated, { Easing, FadeInDown, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
+import { Alert, StyleSheet, View } from "react-native";
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
+import { enter } from "../../lib/motion";
 import { Hero } from "../../components/motion/Hero";
 import { Avatar } from "../../components/ui/Avatar";
 import { Button } from "../../components/ui/Button";
@@ -44,15 +45,25 @@ export function RequestStage({
   connection: ConnectionView;
   pending: string | null;
   onCancel: () => void;
-  onRespond: (accept: boolean) => void;
+  onRespond: (accept: boolean, block?: boolean) => void;
 }) {
   const p = connection.partner;
   const partner = firstName(p.name);
   const outgoing = connection.requestedByMe;
   const busy = pending !== null;
-  const rise = (i: number) => FadeInDown.delay(i * 90).springify().damping(16);
+  const rise = (i: number) => enter.up(i * 1.5);
   const pv = VIBE[vibeOf(p)];
   const mv = VIBE[vibeOf(me)];
+  const daysLeft = connection.expiresAt ? Math.max(1, Math.ceil((Date.parse(connection.expiresAt) - Date.now()) / 86_400_000)) : null;
+  const expiry = daysLeft ? `If there's no answer, it ends by itself in ${daysLeft} ${daysLeft === 1 ? "day" : "days"}.` : "";
+
+  function decline() {
+    Alert.alert(`Say no to ${partner}?`, `${partner} is told you declined. Block them too if you don't want another request from them; they won't be told.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Decline", onPress: () => onRespond(false) },
+      { text: "Decline and block", style: "destructive", onPress: () => onRespond(false, true) },
+    ]);
+  }
 
   return (
     <View style={styles.stage}>
@@ -90,7 +101,7 @@ export function RequestStage({
               to say yes
             </GradientText>
             <Text tone="secondary" align="center" style={styles.lead}>
-              {`Nothing is shared yet. ${partner} sees your request the next time they open Kunect, and can say no.`}
+              {`Nothing is shared yet. ${partner} sees your request the next time they open Kunect, and can say no. ${expiry}`}
             </Text>
           </>
         ) : (
@@ -102,7 +113,7 @@ export function RequestStage({
               kunect
             </GradientText>
             <Text tone="secondary" align="center" style={styles.lead}>
-              {`If you say yes, you'll both see each other's location every ${intervalLabel(connection.intervalMinutes)}. Nothing is shared unless you accept.`}
+              {`If you say yes, you'll both see each other's location every ${intervalLabel(connection.intervalMinutes)}. Nothing is shared unless you accept. ${expiry}`}
             </Text>
           </>
         )}
@@ -118,7 +129,7 @@ export function RequestStage({
             <Button variant="lime" size="lg" emoji="🫶" block loading={pending === "accept"} disabled={busy} onPress={() => onRespond(true)}>
               Yes, connect us
             </Button>
-            <Button variant="ghost" size="lg" icon="x" block loading={pending === "decline"} disabled={busy} onPress={() => onRespond(false)}>
+            <Button variant="ghost" size="lg" icon="x" block loading={pending === "decline"} disabled={busy} onPress={decline}>
               No thanks
             </Button>
           </>

@@ -31,6 +31,10 @@ export function useLocationSharing({
   const [problem, setProblem] = useState<LocationProblem>(null);
   const inFlightSince = useRef(0);
   const lastFailure = useRef(0);
+  // Read when an answer comes back: a share that was refused because sharing was paused (or
+  // the connection ended) in the meantime isn't a problem to show.
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   const shareNow = useCallback(async () => {
     if (inFlightSince.current && Date.now() - inFlightSince.current < WATCHDOG_MS) return;
@@ -40,6 +44,7 @@ export function useLocationSharing({
       let perm = await Location.getForegroundPermissionsAsync();
       if (!perm.granted && perm.canAskAgain) perm = await Location.requestForegroundPermissionsAsync();
       if (!perm.granted) {
+        if (!activeRef.current) return;
         lastFailure.current = Date.now();
         setProblem({
           message: perm.canAskAgain
@@ -55,6 +60,7 @@ export function useLocationSharing({
       setProblem(null);
       await onShared();
     } catch (err) {
+      if (!activeRef.current) return;
       lastFailure.current = Date.now();
       if (err instanceof ApiError && err.status === 429) await onShared();
       else if (err instanceof ApiError) setProblem({ message: err.message, canAsk: false });
@@ -67,8 +73,14 @@ export function useLocationSharing({
     }
   }, [onShared]);
 
+  // Sharing switching on (accepted, resumed) starts clean: no leftover message from before,
+  // and no wait left over from an earlier failure.
   useEffect(() => {
-    if (!active) setProblem(null);
+    setProblem(null);
+    lastFailure.current = 0;
+  }, [active]);
+
+  useEffect(() => {
     if (!active || !appActive) return;
     const tick = () => {
       const serverNow = Date.now() + (clockOffset.current ?? 0);

@@ -1,11 +1,24 @@
 // Where you both were at the last share, on a dark map. Never live: it changes only when a
 // share arrives. Pins are your avatars, so you can tell who is who at a glance.
 import { BlurView } from "expo-blur";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import MapView, { Circle, Marker } from "react-native-maps";
-import Animated, { FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from "react-native-reanimated";
-import { ease, springs } from "../../lib/motion";
+import Animated, {
+  Extrapolation,
+  interpolate,
+  runOnJS,
+  useAnimatedProps,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
+import { RollingText } from "../../components/motion/RollingText";
+import { dur, ease, enter, springs } from "../../lib/motion";
 import { Avatar } from "../../components/ui/Avatar";
 import { IconButton } from "../../components/ui/IconButton";
 import { Text } from "../../components/ui/Text";
@@ -79,6 +92,16 @@ export function MapCard({ connection, me, myLatest, partnerLatest, now }: { conn
     );
   }
 
+  // The map never follows a pin around, but when someone new appears on it (your partner's
+  // first share, or sharing coming back after a pause) it frames both of you once, so their pin
+  // isn't left off screen.
+  const ready = useRef(false);
+  const shownCount = useRef(points.length);
+  useEffect(() => {
+    if (ready.current && points.length > shownCount.current) fit();
+    shownCount.current = points.length;
+  }, [points.length]);
+
   const first = points[0]?.loc;
   // Map markers are drawn as still images on the phone for speed. While a pin is dropping in,
   // let the map redraw it every frame; afterwards, freeze it again.
@@ -98,7 +121,10 @@ export function MapCard({ connection, me, myLatest, partnerLatest, now }: { conn
           ref={map}
           style={StyleSheet.absoluteFill}
           initialRegion={{ latitude: first.lat, longitude: first.lng, latitudeDelta: 0.05, longitudeDelta: 0.05 }}
-          onMapReady={fit}
+          onMapReady={() => {
+            ready.current = true;
+            fit();
+          }}
           userInterfaceStyle="dark"
           customMapStyle={DARK_MAP}
           showsPointsOfInterests={false}
@@ -143,14 +169,16 @@ export function MapCard({ connection, me, myLatest, partnerLatest, now }: { conn
 
       <View style={styles.overlay} pointerEvents="box-none">
         {partnerLatest ? (
-          <Animated.View key={partnerLatest.createdAt} entering={FadeIn.duration(300)} exiting={FadeOut.duration(150)} style={styles.chip}>
-            <Avatar person={partner} size={24} />
+          <Animated.View entering={enter.down()} style={styles.chip}>
+            <Ping at={partnerLatest.createdAt} color={VIBE[vibeOf(partner)].to}>
+              <Avatar person={partner} size={24} />
+            </Ping>
             <Text variant="sm" weight="semibold">
               {firstName(partner.name)}
             </Text>
-            <Text variant="sm" tone="secondary">
+            <RollingText variant="sm" tone="secondary">
               {timeAgo(partnerLatest.createdAt, now)}
-            </Text>
+            </RollingText>
           </Animated.View>
         ) : (
           <View />
@@ -159,31 +187,89 @@ export function MapCard({ connection, me, myLatest, partnerLatest, now }: { conn
       </View>
 
       {distance && !connection.paused && (
-        <View style={styles.distance} pointerEvents="none">
+        <Animated.View entering={enter.up()} style={styles.distance} pointerEvents="none">
           <Text variant="sm">📍</Text>
-          <Text variant="sm" weight="bold">
-            {distance} apart
-          </Text>
-        </View>
-      )}
-
-      {connection.paused && (
-        <Animated.View entering={FadeIn} exiting={FadeOut} style={StyleSheet.absoluteFill} pointerEvents="none">
-          <BlurView intensity={28} tint="dark" style={StyleSheet.absoluteFill} />
-          <View style={[StyleSheet.absoluteFill, styles.pausedVeil]}>
-            <Text style={styles.emptyEmoji}>🙈</Text>
-            <Text variant="lg" weight="bold" align="center">
-              Hidden for both of you
-            </Text>
-            <Text variant="sm" tone="secondary" align="center">
-              No one's spot shows while sharing is paused.
-            </Text>
-          </View>
+          <RollingText variant="sm" weight="bold">
+            {`${distance} apart`}
+          </RollingText>
         </Animated.View>
       )}
+
+      <Fog on={!!connection.paused} />
     </View>
   );
 }
+
+/**
+ * A fresh share from your partner: a ring in their colour pings out from their little avatar,
+ * twice, so you notice the map changed without anything moving on it. Never on first show.
+ */
+function Ping({ at, color, children }: { at: string; color: string; children: ReactNode }) {
+  const reduced = useReducedMotion();
+  const t = useSharedValue(1);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (reduced) return;
+    t.value = 0;
+    t.value = withRepeat(withTiming(1, { duration: 900, easing: ease.decelerate }), 2, false);
+  }, [at]);
+  const ring = useAnimatedStyle(() => ({ opacity: 0.9 * (1 - t.value), transform: [{ scale: 1 + 1.4 * t.value }] }));
+  return (
+    <View>
+      <Animated.View pointerEvents="none" style={[styles.ping, { borderColor: color }, ring]} />
+      {children}
+    </View>
+  );
+}
+
+/**
+ * Pausing doesn't drop a screen over the map: the fog thickens. The blur grows from nothing to
+ * full while the dark veil deepens, then the message rises into the middle. Resuming clears the
+ * fog the same way, message first. Reduce Motion: it fades.
+ */
+function Fog({ on }: { on: boolean }) {
+  const [mounted, setMounted] = useState(on);
+  const fog = useSharedValue(on ? 1 : 0);
+  useEffect(() => {
+    if (on) {
+      setMounted(true);
+      fog.value = withTiming(1, { duration: dur.slower, easing: ease.decelerate });
+    } else if (mounted) {
+      fog.value = withTiming(0, { duration: dur.slow, easing: ease.accelerate }, (done) => {
+        if (done) runOnJS(setMounted)(false);
+      });
+    }
+  }, [on]);
+  const blur = useAnimatedProps(() => ({ intensity: 28 * fog.value }));
+  const veil = useAnimatedStyle(() => ({ opacity: fog.value }));
+  const message = useAnimatedStyle(() => ({
+    opacity: interpolate(fog.value, [0.5, 1], [0, 1], Extrapolation.CLAMP),
+    transform: [{ translateY: interpolate(fog.value, [0.5, 1], [14, 0], Extrapolation.CLAMP) }, { scale: interpolate(fog.value, [0.5, 1], [0.96, 1], Extrapolation.CLAMP) }],
+  }));
+  if (!mounted) return null;
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <ABlurView animatedProps={blur} tint="dark" style={StyleSheet.absoluteFill} />
+      <Animated.View style={[StyleSheet.absoluteFill, styles.pausedVeil, veil]}>
+        <Animated.View style={[styles.veilText, message]}>
+          <Text style={styles.emptyEmoji}>🙈</Text>
+          <Text variant="lg" weight="bold" align="center">
+            Hidden for both of you
+          </Text>
+          <Text variant="sm" tone="secondary" align="center">
+            No one's spot shows while sharing is paused.
+          </Text>
+        </Animated.View>
+      </Animated.View>
+    </View>
+  );
+}
+
+const ABlurView = Animated.createAnimatedComponent(BlurView);
 
 const glass = { backgroundColor: "rgba(10,9,14,0.72)", borderColor: c.borderStrong, borderWidth: StyleSheet.hairlineWidth } as const;
 
@@ -194,7 +280,9 @@ const styles = StyleSheet.create({
   overlay: { position: "absolute", top: space[4], left: space[4], right: space[4], flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   chip: { ...glass, flexDirection: "row", alignItems: "center", gap: space[2], paddingVertical: 6, paddingLeft: 6, paddingRight: space[4], borderRadius: radius.full },
   distance: { ...glass, position: "absolute", left: space[4], bottom: space[4], flexDirection: "row", alignItems: "center", gap: space[2], paddingVertical: space[2], paddingHorizontal: space[4], borderRadius: radius.full },
-  pausedVeil: { backgroundColor: "rgba(10,9,14,0.45)", alignItems: "center", justifyContent: "center", gap: space[1], padding: space[8] },
+  pausedVeil: { backgroundColor: "rgba(10,9,14,0.45)", alignItems: "center", justifyContent: "center", padding: space[8] },
+  veilText: { alignItems: "center", gap: space[1] },
+  ping: { position: "absolute", top: 0, left: 0, width: 24, height: 24, borderRadius: 12, borderWidth: 2 },
   pinWrap: { width: 72, height: 76, alignItems: "center", justifyContent: "flex-start", paddingTop: 8 },
   pinBody: { alignItems: "center" },
   pinHalo: { position: "absolute", top: 4, width: 52, height: 52, borderRadius: 26 },

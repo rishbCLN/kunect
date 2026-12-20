@@ -84,6 +84,19 @@ export const type = {
 /** Minimum touch target. */
 export const TAP = 44;
 
+/**
+ * The bar at the top of the signed-in and signed-out screens: the wordmark sits `space[5]` from
+ * the left edge, centred in a bar this tall under the status bar. The intro lands its wordmark
+ * exactly here, so it hands over to whichever screen is underneath without a jump.
+ */
+export const MASTHEAD = { height: 60, mark: 30, left: 20 } as const;
+
+/** The two example people of the intro and the sign-in screen: two vibes, two emoji. */
+export const DUO = [
+  { name: "you", emoji: "🌻", vibe: "sunset" as Vibe },
+  { name: "your person", emoji: "🎧", vibe: "lagoon" as Vibe },
+] as const;
+
 /** Kept as a hook so screens read like they would with a switchable theme. */
 export function useTheme() {
   return { c, dark: true as const };

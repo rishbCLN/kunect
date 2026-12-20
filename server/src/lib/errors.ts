@@ -20,7 +20,10 @@ export function route(fn: (req: Request) => Promise<unknown>) {
       return NextResponse.json(data ?? { ok: true });
     } catch (err) {
       if (err instanceof ApiError) {
-        return NextResponse.json({ error: err.message, ...err.extra }, { status: err.status });
+        const retryAfter = err.extra?.retryAfter;
+        // Rate-limited replies say when to try again, the standard way (Retry-After, in seconds).
+        const headers = typeof retryAfter === "number" ? { "Retry-After": String(retryAfter) } : undefined;
+        return NextResponse.json({ error: err.message, ...err.extra }, { status: err.status, headers });
       }
       console.error("[kunect] unexpected error", err);
       return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 });

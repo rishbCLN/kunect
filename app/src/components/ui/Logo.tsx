@@ -1,6 +1,7 @@
 // The Kunect mark (two linked rings) and the wordmark: "kunect" set heavy and tight, lowercase,
 // with a hot dot like a notification you actually want.
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
+import Animated, { makeMutable, useAnimatedStyle } from "react-native-reanimated";
 import Svg, { Circle, Defs, LinearGradient, Stop } from "react-native-svg";
 import { BRAND, c } from "../../lib/theme";
 import { Text } from "./Text";
@@ -21,14 +22,22 @@ export function Logo({ size = 28 }: { size?: number }) {
   );
 }
 
-export function Wordmark({ size = 30 }: { size?: number }) {
+/**
+ * How hidden the top bar's wordmark is (1 = hidden) while the intro's own wordmark is flying
+ * into its place. The intro drives it, so the two never show at once: the top bar's copy
+ * appears exactly as the flying one lands and fades.
+ */
+export const mastheadHandoff = makeMutable(0);
+
+export function Wordmark({ size = 30, masthead }: { size?: number; /** The top bar's wordmark, which the intro lands on. */ masthead?: boolean }) {
+  const handoff = useAnimatedStyle(() => ({ opacity: masthead ? 1 - mastheadHandoff.value : 1 }));
   return (
-    <View style={styles.row} accessibilityRole="header" accessibilityLabel="Kunect">
+    <Animated.View style={[styles.row, handoff]} accessibilityRole="header" accessibilityLabel="Kunect">
       <Text weight="heavy" style={{ fontSize: size, lineHeight: size * 1.1, letterSpacing: -size * 0.06, color: c.text }}>
         kunect
       </Text>
-      <View style={[styles.dot, { width: size * 0.24, height: size * 0.24, borderRadius: size, marginBottom: size * 0.2, marginLeft: size * 0.04 }]} />
-    </View>
+      <Animated.View style={[styles.dot, { width: size * 0.24, height: size * 0.24, borderRadius: size, marginBottom: size * 0.2, marginLeft: size * 0.04 }]} />
+    </Animated.View>
   );
 }
 

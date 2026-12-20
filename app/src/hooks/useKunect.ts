@@ -11,15 +11,23 @@ const POLL_MS = 10_000;
 
 export interface KunectActions {
   request: (code: string) => Promise<boolean>;
-  respond: (accept: boolean) => Promise<boolean>;
+  /** `block` with a decline stops this person from sending another request. */
+  respond: (accept: boolean, block?: boolean) => Promise<boolean>;
   cancel: () => Promise<boolean>;
   disconnect: () => Promise<boolean>;
   setPaused: (paused: boolean) => Promise<boolean>;
   proposeInterval: (minutes: number) => Promise<boolean>;
   answerInterval: (accept: boolean) => Promise<boolean>;
-  markAllRead: () => Promise<void>;
-  deleteAccount: () => Promise<boolean>;
+  /** `upTo`: the time of the newest alert on screen, so newer ones stay unread. */
+  markAllRead: (upTo?: string) => Promise<void>;
+  /** Resolves null when done, or the reason it wasn't (shown in the form, not a toast). */
+  deleteAccount: (password: string) => Promise<string | null>;
   updateProfile: (changes: ProfileChanges) => Promise<boolean>;
+  newCode: () => Promise<boolean>;
+  unblock: (id: string | "all") => Promise<boolean>;
+  /** Resolves null when done, or the reason it wasn't. Other phones are signed out. */
+  changePassword: (current: string, next: string) => Promise<string | null>;
+  signOutEverywhere: () => Promise<boolean>;
 }
 
 export interface ProfileChanges {
@@ -52,7 +60,8 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
       setState(s);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onSignedOut();
-      else if (err instanceof ApiError && err.status === 0) setOffline(err.message);
+      // A slow poll that times out after a newer one already got through says nothing new.
+      else if (err instanceof ApiError && err.status === 0 && seq > appliedSeq.current) setOffline(err.message);
     }
   }, [onSignedOut]);
 
@@ -101,7 +110,8 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
 
   const actions: KunectActions = {
     request: (code) => run("request", "/api/connection/request", { code }, "Request sent"),
-    respond: (accept) => run(accept ? "accept" : "decline", "/api/connection/respond", { accept }),
+    respond: (accept, block = false) =>
+      run(accept ? "accept" : "decline", "/api/connection/respond", block ? { accept, block } : { accept }, block ? "Declined and blocked" : undefined),
     cancel: () => run("cancel", "/api/connection/cancel", {}, "Request cancelled"),
     disconnect: () => run("disconnect", "/api/connection/disconnect"),
     setPaused: (paused) =>
@@ -109,23 +119,52 @@ export function useKunect({ onSignedOut }: { onSignedOut: () => void }) {
     proposeInterval: (minutes) => run("interval", "/api/connection/interval", { action: "propose", minutes }, "Suggestion sent"),
     answerInterval: (accept) => run("interval", "/api/connection/interval", { action: accept ? "accept" : "decline" }),
     // Runs in the background: it must not block other buttons or show an error.
-    markAllRead: async () => {
+    markAllRead: async (upTo) => {
       try {
-        await api("/api/notifications/read", {});
+        await api("/api/notifications/read", upTo ? { upTo } : {});
         await refresh();
       } catch {
         // Marking alerts read can wait for the next try.
       }
     },
     updateProfile: (changes) => run("profile", "/api/profile", changes),
-    deleteAccount: async () => {
+    deleteAccount: async (password) => {
       try {
-        await api("/api/account", undefined, "DELETE");
+        await api("/api/account", { password }, "DELETE");
+        onSignedOut();
+        return null;
+      } catch (err) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+        return (err as Error).message;
+      }
+    },
+    newCode: () => run("code", "/api/profile/code", {}, "New invite code ready. The old one no longer works."),
+    unblock: (id) => run("unblock", "/api/blocks", id === "all" ? { all: true } : { id }, "Unblocked", "DELETE"),
+    changePassword: async (current, password) => {
+      setPending("password");
+      try {
+        const res = await api<{ signedOut: number }>("/api/account/password", { current, password });
+        toast(res.signedOut > 0 ? `Password changed. Signed out ${res.signedOut} other ${res.signedOut === 1 ? "phone" : "phones"}.` : "Password changed", "success");
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        return null;
+      } catch (err) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+        return (err as Error).message;
+      } finally {
+        setPending(null);
+      }
+    },
+    signOutEverywhere: async () => {
+      setPending("signout-all");
+      try {
+        await api("/api/auth/logout-all", {});
         onSignedOut();
         return true;
       } catch (err) {
         toast((err as Error).message, "error");
         return false;
+      } finally {
+        setPending(null);
       }
     },
   };

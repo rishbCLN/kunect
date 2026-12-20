@@ -10,10 +10,11 @@
  *  5. Locations are accepted only at the agreed interval, never continuously.
  *  6. Changing the interval needs both partners to agree.
  */
-import { hash, compare } from "bcryptjs";
 import crypto from "crypto";
 import { db, iso, newId, now, tx, type Db } from "./db";
 import { ApiError } from "./errors";
+import { assertAllowed, clear, record, RULES, take } from "./limits";
+import { checkNewPassword, dummyHash, hashPassword, needsUpgrade, verifyPassword } from "./passwords";
 import {
   ALLOWED_INTERVALS,
   DEFAULT_INTERVAL,
@@ -27,10 +28,15 @@ import {
   type StateResponse,
 } from "./types";
 
-const MAX_PASSWORD_BYTES = 72;
-/** A real bcrypt hash, compared against when an email doesn't exist, so sign-in takes the same time either way. */
-let dummyHash: Promise<string> | null = null;
-const getDummyHash = () => (dummyHash ??= hash(crypto.randomBytes(16).toString("hex"), 10));
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
+/** A request nobody answers ends by itself after this long, so no one is held "pending" forever. */
+export const REQUEST_TTL_MS = 7 * DAY;
+/** After a no, the same person can ask again only after this long (longer if they keep asking). */
+const DECLINE_COOLDOWN_MS = DAY;
+const REPEAT_DECLINE_COOLDOWN_MS = 7 * DAY;
+/** Shown for every code that can't be used, so the reply never says why (busy, blocked, waiting). */
+const CODE_UNAVAILABLE = "That code can't be used right now. Ask your partner to check their Kunect.";
 /** A share is accepted up to this long before the interval is over (clock drift, timers). */
 const EARLY_GRACE_MS = 30_000;
 const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
@@ -179,18 +185,16 @@ function cleanEmail(value: unknown): string {
 // Accounts
 // ---------------------------------------------------------------------------
 
-export async function signUp(input: { name: unknown; email: unknown; password: unknown }): Promise<UserRow> {
+export async function signUp(input: { name: unknown; email: unknown; password: unknown }, ip: string | null): Promise<UserRow> {
+  const signupKey = ip ? `signup:ip:${ip}` : null;
+  if (signupKey) assertAllowed(signupKey, RULES.signupIp);
+  assertAllowed("signup:all", RULES.signupAll);
   const name = cleanName(input.name);
   const email = cleanEmail(input.email);
-  const password = typeof input.password === "string" ? input.password : "";
-  if (password.length < 8) throw new ApiError(400, "Your password needs at least 8 characters.");
-  // bcrypt ignores everything after 72 bytes (not characters), so longer passwords are refused.
-  if (Buffer.byteLength(password, "utf8") > MAX_PASSWORD_BYTES) {
-    throw new ApiError(400, "Your password is too long. Please use a shorter one.");
-  }
-  const passwordHash = await hash(password, 10);
+  const password = checkNewPassword(input.password, { email, name });
+  const passwordHash = await hashPassword(password);
 
-  return tx((d) => {
+  const user = tx((d) => {
     if (d.prepare("SELECT 1 FROM users WHERE email = ?").get(email)) {
       throw new ApiError(409, "An account with this email already exists. Try signing in.");
     }
@@ -200,21 +204,61 @@ export async function signUp(input: { name: unknown; email: unknown; password: u
     ).run(user);
     return user;
   });
-}
-
-export async function logIn(input: { email: unknown; password: unknown }): Promise<UserRow> {
-  const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
-  const password = typeof input.password === "string" ? input.password : "";
-  const user = db().prepare("SELECT * FROM users WHERE email = ?").get(email) as UserRow | undefined;
-  // Always run one bcrypt comparison and give the same message, so neither the
-  // reply nor its timing reveals which emails have accounts.
-  const tooLong = Buffer.byteLength(password, "utf8") > MAX_PASSWORD_BYTES;
-  const matches = await compare(tooLong ? "" : password, user?.password_hash ?? (await getDummyHash()));
-  if (!user || tooLong || !matches) throw new ApiError(401, "That email and password don't match.");
+  // Only accounts actually made count toward the address's limit, not typos in the form.
+  if (signupKey) record(signupKey, RULES.signupIp);
+  record("signup:all", RULES.signupAll);
   return user;
 }
 
-export async function deleteAccount(userId: string): Promise<void> {
+export async function logIn(input: { email: unknown; password: unknown }, ip: string | null): Promise<UserRow> {
+  const email = typeof input.email === "string" ? input.email.trim().toLowerCase().slice(0, 120) : "";
+  const password = typeof input.password === "string" ? input.password : "";
+  // Counted per email whether or not it has an account, so the limit itself reveals nothing.
+  const emailKey = `login:email:${email}`;
+  const ipKey = ip ? `login:ip:${ip}` : null;
+  if (ipKey) assertAllowed(ipKey, RULES.loginIp);
+  assertAllowed(emailKey, RULES.loginEmail);
+  const user = db().prepare("SELECT * FROM users WHERE email = ?").get(email) as UserRow | undefined;
+  // Always run one bcrypt comparison and give the same message, so neither the
+  // reply nor its timing reveals which emails have accounts.
+  const matches = await verifyPassword(password, user?.password_hash ?? (await dummyHash()));
+  if (!user || !matches) {
+    record(emailKey, RULES.loginEmail);
+    if (ipKey) record(ipKey, RULES.loginIp);
+    throw new ApiError(401, "That email and password don't match.");
+  }
+  clear(emailKey);
+  if (needsUpgrade(user.password_hash)) {
+    // Moves accounts from before long-password support onto the new hash, now that we know the password.
+    db().prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(await hashPassword(password), user.id);
+  }
+  return user;
+}
+
+/** Checks the signed-in person's password again before something sensitive. */
+async function reauthenticate(userId: string, password: unknown): Promise<UserRow> {
+  const key = `reauth:user:${userId}`;
+  assertAllowed(key, RULES.reauth);
+  const user = getUser(db(), userId);
+  if (typeof password !== "string" || !(await verifyPassword(password, user.password_hash))) {
+    record(key, RULES.reauth);
+    throw new ApiError(403, "That password isn't right.");
+  }
+  clear(key);
+  return user;
+}
+
+/** Changes the password. The caller then signs out every other phone (see the route). */
+export async function changePassword(userId: string, input: { current: unknown; password: unknown }): Promise<void> {
+  const user = await reauthenticate(userId, input.current);
+  const password = checkNewPassword(input.password, { email: user.email, name: user.name });
+  if (await verifyPassword(password, user.password_hash)) throw new ApiError(400, "That's your current password. Pick a new one.");
+  db().prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(await hashPassword(password), userId);
+}
+
+export async function deleteAccount(userId: string, password: unknown): Promise<void> {
+  // Deleting can't be undone, so it asks for the password, like changing it does.
+  await reauthenticate(userId, password);
   tx((d) => {
     const user = getUser(d, userId);
     const c = openConnection(d, userId);
@@ -240,19 +284,70 @@ export async function deleteAccount(userId: string): Promise<void> {
 // Pairing
 // ---------------------------------------------------------------------------
 
-export async function requestConnection(userId: string, rawCode: unknown): Promise<void> {
+/**
+ * Ends requests that have waited longer than REQUEST_TTL_MS. Runs whenever pairing state is
+ * read or changed, so an old request is gone the moment anyone could notice it.
+ */
+function expireRequests(d: Db) {
+  const stale = d
+    .prepare("SELECT * FROM connections WHERE status = 'pending' AND created_at < ?")
+    .all(now() - REQUEST_TTL_MS) as ConnectionRow[];
+  for (const c of stale) {
+    // No ended_by: nobody ended it, time did.
+    d.prepare("UPDATE connections SET status = 'ended', ended_at = ?, end_reason = 'cancelled' WHERE id = ?").run(now(), c.id);
+    notify(d, c.requester_id, "request_cancelled", `Your request to ${nameOf(d, c.addressee_id)} expired after 7 days without an answer. You can send a new one.`);
+    notify(d, c.addressee_id, "request_cancelled", `The connection request from ${nameOf(d, c.requester_id)} expired after 7 days.`);
+  }
+}
+
+const isBlocked = (d: Db, blocker: string, blocked: string) =>
+  !!d.prepare("SELECT 1 FROM blocks WHERE blocker_id = ? AND blocked_id = ?").get(blocker, blocked);
+
+/** When `fromId` may ask `toId` again after being declined, or null if they may now. */
+function cooldownUntil(d: Db, fromId: string, toId: string): number | null {
+  const declines = d
+    .prepare(
+      `SELECT ended_at FROM connections
+       WHERE requester_id = ? AND addressee_id = ? AND end_reason = 'declined' AND ended_at > ?
+       ORDER BY ended_at DESC`,
+    )
+    .pluck()
+    .all(fromId, toId, now() - 30 * DAY) as number[];
+  if (declines.length === 0) return null;
+  const until = declines[0] + (declines.length >= 2 ? REPEAT_DECLINE_COOLDOWN_MS : DECLINE_COOLDOWN_MS);
+  return until > now() ? until : null;
+}
+
+function waitText(ms: number): string {
+  const hours = Math.ceil(ms / HOUR);
+  return hours >= 24 ? `${Math.ceil(hours / 24)} day${hours > 24 ? "s" : ""}` : `${hours} hour${hours === 1 ? "" : "s"}`;
+}
+
+export async function requestConnection(userId: string, rawCode: unknown, ip: string | null): Promise<void> {
   const code = typeof rawCode === "string" ? rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "") : "";
   if (code.length !== 6) throw new ApiError(400, "Invite codes are 6 characters long.");
+  // Every lookup counts, right or wrong, so nobody can work through codes.
+  if (ip) take(`pair:ip:${ip}`, RULES.pairIp);
+  take(`pair:user:${userId}`, RULES.pairUser);
 
   tx((d) => {
+    expireRequests(d);
     const me = getUser(d, userId);
     const target = d.prepare("SELECT * FROM users WHERE invite_code = ?").get(code) as UserRow | undefined;
     if (!target) throw new ApiError(404, "No one has that invite code. Check it and try again.");
     if (target.id === me.id) throw new ApiError(400, "That's your own invite code. Ask your partner for theirs.");
     if (openConnection(d, me.id)) throw new ApiError(409, "You already have a connection or a pending request.");
-    if (openConnection(d, target.id)) {
-      // Don't reveal the code owner's name or relationship status to whoever typed the code.
-      throw new ApiError(409, "That code can't be used right now. Ask your partner to check their Kunect.");
+    if (isBlocked(d, me.id, target.id)) {
+      throw new ApiError(409, "You blocked this person. Unblock them in your profile to send a request.");
+    }
+    // Busy or blocked: the same words, so whoever typed the code learns nothing about its owner.
+    if (isBlocked(d, target.id, me.id) || openConnection(d, target.id)) throw new ApiError(409, CODE_UNAVAILABLE);
+    const until = cooldownUntil(d, me.id, target.id);
+    if (until) {
+      // They already know they were declined (they got an alert), so this says nothing new.
+      throw new ApiError(429, `They said no recently. You can ask again in ${waitText(until - now())}.`, {
+        retryAfter: Math.ceil((until - now()) / 1000),
+      });
     }
     d.prepare(
       "INSERT INTO connections (id, requester_id, addressee_id, status, interval_minutes, created_at) VALUES (?, ?, ?, 'pending', ?, ?)",
@@ -261,8 +356,14 @@ export async function requestConnection(userId: string, rawCode: unknown): Promi
   });
 }
 
-export async function respondToRequest(userId: string, accept: boolean): Promise<void> {
+/**
+ * Accept or decline the waiting request. Declining with `block` also stops this person from
+ * ever sending another request; they're told only that it was declined.
+ */
+export async function respondToRequest(userId: string, accept: boolean, block = false): Promise<void> {
+  if (accept && block) throw new ApiError(400, "You can't accept and block at the same time.");
   tx((d) => {
+    expireRequests(d);
     const c = openConnection(d, userId);
     if (!c || c.status !== "pending") throw new ApiError(409, "There's no request waiting for you.");
     if (c.requester_id === userId) throw new ApiError(403, "Your partner needs to answer this request.");
@@ -273,8 +374,34 @@ export async function respondToRequest(userId: string, accept: boolean): Promise
       notify(d, c.requester_id, "request_accepted", `${me.name} accepted. You're connected, and location sharing is on for both of you every ${c.interval_minutes} minutes.`);
     } else {
       endConnection(d, c, userId, "declined");
+      if (block) d.prepare("INSERT OR IGNORE INTO blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)").run(userId, c.requester_id, now());
       notify(d, c.requester_id, "request_declined", `${me.name} declined your connection request.`);
     }
+  });
+}
+
+/** Removes a block, or every block with `all`. */
+export async function unblock(userId: string, input: { id?: unknown; all?: unknown }): Promise<void> {
+  if (input.all === true) {
+    db().prepare("DELETE FROM blocks WHERE blocker_id = ?").run(userId);
+    return;
+  }
+  if (typeof input.id !== "string") throw new ApiError(400, "Say who to unblock.");
+  const res = db().prepare("DELETE FROM blocks WHERE blocker_id = ? AND blocked_id = ?").run(userId, input.id);
+  if (res.changes === 0) throw new ApiError(404, "That person isn't blocked.");
+}
+
+/**
+ * Gives you a new invite code. The old one stops working at once, so a code that got around
+ * (a screenshot, a group chat) can't be used by anyone else. A request already sent stays.
+ */
+export async function newInviteCode(userId: string): Promise<string> {
+  take(`code:user:${userId}`, RULES.newCode);
+  return tx((d) => {
+    getUser(d, userId);
+    const code = makeInviteCode(d);
+    d.prepare("UPDATE users SET invite_code = ? WHERE id = ?").run(code, userId);
+    return code;
   });
 }
 
@@ -344,6 +471,15 @@ function getProposal(d: Db, connectionId: string): ProposalRow | undefined {
     | undefined;
 }
 
+/**
+ * Sets the agreed interval. The "gone quiet" clock starts again from now: under the old interval
+ * a partner may not have been due for a long time, and must not be reported as quiet for that.
+ */
+function changeInterval(d: Db, connectionId: string, minutes: number) {
+  d.prepare("UPDATE connections SET interval_minutes = ?, sharing_since = ? WHERE id = ?").run(minutes, now(), connectionId);
+  d.prepare("UPDATE connection_members SET quiet_alert_sent = 0 WHERE connection_id = ?").run(connectionId);
+}
+
 export async function proposeInterval(userId: string, rawMinutes: unknown): Promise<void> {
   const minutes = Number(rawMinutes);
   if (!ALLOWED_INTERVALS.includes(minutes as (typeof ALLOWED_INTERVALS)[number])) {
@@ -354,7 +490,7 @@ export async function proposeInterval(userId: string, rawMinutes: unknown): Prom
     const existing = getProposal(d, c.id);
     if (existing && existing.proposed_by !== userId && existing.minutes === minutes) {
       // Both partners now want the same interval: that's agreement.
-      d.prepare("UPDATE connections SET interval_minutes = ? WHERE id = ?").run(minutes, c.id);
+      changeInterval(d, c.id, minutes);
       d.prepare("DELETE FROM interval_proposals WHERE connection_id = ?").run(c.id);
       notify(d, existing.proposed_by, "interval_accepted", `${nameOf(d, userId)} agreed. You now share every ${minutes} minutes.`);
       return;
@@ -387,7 +523,7 @@ export async function respondToInterval(userId: string, accept: boolean): Promis
     }
     d.prepare("DELETE FROM interval_proposals WHERE connection_id = ?").run(c.id);
     if (accept) {
-      d.prepare("UPDATE connections SET interval_minutes = ? WHERE id = ?").run(p.minutes, c.id);
+      changeInterval(d, c.id, p.minutes);
       notify(d, p.proposed_by, "interval_accepted", `${nameOf(d, userId)} agreed. You now share every ${p.minutes} minutes.`);
     } else {
       notify(d, p.proposed_by, "interval_declined", `${nameOf(d, userId)} kept the interval at every ${c.interval_minutes} minutes.`);
@@ -466,6 +602,7 @@ function checkQuietPartners(d: Db, c: ConnectionRow) {
 
 export async function getState(userId: string): Promise<StateResponse> {
   return tx((d) => {
+    expireRequests(d);
     const me = getUser(d, userId);
     const c = openConnection(d, userId);
     if (c) checkQuietPartners(d, c);
@@ -478,17 +615,22 @@ export async function getState(userId: string): Promise<StateResponse> {
     if (c && c.status !== "ended") {
       const partnerId = partnerOf(c, userId);
       const proposal = getProposal(d, c.id);
+      const partner = toPersona(getUser(d, partnerId));
+      // A status line is for your partner. Whoever typed your code hasn't been accepted yet,
+      // so they don't get to read it.
+      if (c.status === "pending" && c.requester_id === userId) partner.mood = null;
       connection = {
         id: c.id,
         status: c.status,
         requestedByMe: c.requester_id === userId,
-        partner: toPersona(getUser(d, partnerId)),
+        partner,
         intervalMinutes: c.interval_minutes,
         shares: {
           mine: shareCount(d, c.id, userId),
           partner: shareCount(d, c.id, partnerId),
         },
         activatedAt: c.activated_at == null ? null : iso(c.activated_at),
+        expiresAt: c.status === "pending" ? iso(c.created_at + REQUEST_TTL_MS) : null,
         paused: c.paused_by
           ? { byMe: c.paused_by === userId, byName: nameOf(d, c.paused_by), at: iso(c.paused_at ?? now()) }
           : null,
@@ -515,7 +657,14 @@ export async function getState(userId: string): Promise<StateResponse> {
     ).map((n) => ({ id: n.id, type: n.type, message: n.message, createdAt: iso(n.created_at), read: n.read_at != null }));
     const unreadCount = d.prepare("SELECT count(*) FROM notifications WHERE user_id = ? AND read_at IS NULL").pluck().get(userId) as number;
 
-    return { serverTime: iso(now()), me: toPublic(me), connection, myLatest, partnerLatest, nextShareAt, notifications, unreadCount };
+    // Only what's needed to recognise them in the list. No status line: they aren't your partner.
+    const blocked = (
+      d
+        .prepare("SELECT u.* FROM blocks b JOIN users u ON u.id = b.blocked_id WHERE b.blocker_id = ? ORDER BY b.created_at DESC")
+        .all(userId) as UserRow[]
+    ).map((u) => ({ ...toPersona(u), mood: null }));
+
+    return { serverTime: iso(now()), me: toPublic(me), connection, myLatest, partnerLatest, nextShareAt, notifications, unreadCount, blocked };
   });
 }
 
@@ -568,8 +717,17 @@ export async function updateProfile(userId: string, input: Record<string, unknow
   });
 }
 
-export async function markNotificationsRead(userId: string): Promise<void> {
+/**
+ * Marks alerts read. With `upTo` (the time of the newest alert the phone showed), alerts that
+ * arrived after it stay unread, so one that lands while the list is opening isn't lost.
+ */
+export async function markNotificationsRead(userId: string, upTo?: unknown): Promise<void> {
+  const limit = typeof upTo === "string" ? Date.parse(upTo) : NaN;
   tx((d) => {
-    d.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL").run(now(), userId);
+    if (Number.isFinite(limit)) {
+      d.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL AND created_at <= ?").run(now(), userId, limit);
+    } else {
+      d.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL").run(now(), userId);
+    }
   });
 }

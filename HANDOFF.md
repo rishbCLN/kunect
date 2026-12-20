@@ -4,7 +4,7 @@ The source as it stands: an Expo SDK 58 phone app (`app/`) and an API server wit
 
 ## Done and checked
 
-- Database design and migrations (`0001` schema, `0002` profiles and check-in counts). `npm run check:api` has 84 checks and `npm run db:check` has 25, all passing as of the last full run.
+- Database design and migrations (`0001` schema, `0002` profiles and check-in counts). `npm run check:api` has 145 checks and `npm run db:check` has 30, all passing as of the last full run (Dec 19, branch auth/standards).
 - Dark redesign of every screen: home, profile, sign-in, connect, requests, alerts and the interval picker.
 - Motion system in `app/src/lib/motion.ts`: durations, easing curves, spring presets, entrance and exit presets, haptics and screen keyframes. All of it respects the phone's Reduce Motion setting.
 - **Motion area 1, screen transitions** (checked in a phone-size preview):
@@ -29,6 +29,12 @@ These compile (`tsc` passes), but only some have been seen running:
 - `Button.tsx`: a sheen on press and a crossfade to the spinner while loading.
 - `IconButton.tsx`: the bell rings when the badge count goes up.
 - `ProfileScreen.tsx`: colour and emoji choices pop when picked.
+
+## Sign-in and pairing protections (branch auth/standards)
+
+- Rate limits, password rules, sliding sessions, sign out everywhere, change password, decline cooldown, decline and block, new invite code, 7-day request expiry: see "Sign-in and pairing protections" in README.md.
+- The intro and the sign-in screen were redesigned (DESIGN.md sections 3, 5 and 6) and checked frame by frame in a phone-size web preview; not yet on a phone.
+- Per-address limits only switch on with `KUNECT_TRUST_PROXY=1` behind a reverse proxy.
 
 ## Left to do
 

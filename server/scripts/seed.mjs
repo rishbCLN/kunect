@@ -6,7 +6,7 @@ import bcrypt from "bcryptjs";
 import { openDatabase } from "../db/database.mjs";
 
 const db = openDatabase(); // also creates or updates the schema
-const password = "kunect123";
+const password = "close by choice";
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const demo = [
   { name: "Asha", email: "asha@example.com", inviteCode: "ASHA22", emoji: "🌻", vibe: "sunset", mood: "studying at the library" },

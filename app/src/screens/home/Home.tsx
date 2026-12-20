@@ -1,9 +1,27 @@
 // The signed-in app: one screen whose stage follows the connection's state, plus the
 // profile (slides in from the right) and the alerts and interval sheets.
 import { useCallback, useEffect, useState } from "react";
-import { BackHandler, RefreshControl, StyleSheet, View } from "react-native";
-import Animated, { FadeOut, interpolate, ReduceMotion, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import { BackHandler, Platform, RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, {
+  cancelAnimation,
+  runOnJS,
+  Easing,
+  FadeOut,
+  interpolate,
+  ReduceMotion,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withSpring,
+  withTiming,
+  type SharedValue,
+} from "react-native-reanimated";
 import { HeroProvider, useHeroes } from "../../components/motion/Hero";
+import { PullRings } from "../../components/motion/PullRings";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "../../components/ui/Button";
 import { Banner } from "../../components/ui/Pieces";
@@ -56,8 +74,34 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
   // bar into the profile. Closing reverses both.
   const depth = useSharedValue(0);
   const scrollY = useSharedValue(0);
-  const onScroll = useAnimatedScrollHandler((e) => {
-    scrollY.value = e.contentOffset.y;
+  // The top bar tucks away while you scroll down and comes back the moment you scroll up, the
+  // way it does in a browser. It follows the scroll 1:1 (clamped), and when your finger or the
+  // fling lets go it settles fully in or fully out, picking the side by the scroll's direction
+  // and speed, so it's never left half-hidden.
+  const barHide = useSharedValue(0); // 0 shown, 1 tucked away
+  const lastY = useSharedValue(0);
+  const lastDy = useSharedValue(0); // the latest scroll step: its sign is the direction (same on both platforms)
+  const settleBar = () => {
+    "worklet";
+    const d = lastDy.value;
+    const hide = scrollY.value < TOP_BAR_HEIGHT * 2 ? 0 : d > 2 ? 1 : d < -2 ? 0 : barHide.value > 0.5 ? 1 : 0;
+    barHide.value = withSpring(hide, { ...springs.snappy, overshootClamping: true });
+  };
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      const y = e.contentOffset.y;
+      const dy = y - lastY.value;
+      lastY.value = y;
+      if (dy !== 0) lastDy.value = dy;
+      scrollY.value = y;
+      if (y <= 0) barHide.value = 0;
+      else barHide.value = Math.min(1, Math.max(0, barHide.value + dy / TOP_BAR_HEIGHT));
+    },
+    onEndDrag: () => settleBar(),
+    onMomentumEnd: () => settleBar(),
+    onBeginDrag: () => {
+      lastY.value = scrollY.value;
+    },
   });
   const openProfile = useCallback(() => {
     setProfileOpen(true);
@@ -73,6 +117,36 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
     transform: [{ scale: interpolate(depth.value, [0, 1], [1, 0.93]) }],
     borderRadius: interpolate(depth.value, [0, 1], [0, 36]),
   }));
+
+  // Swipe back: drag from the left edge of the profile to the right. The profile follows the
+  // finger (tipping away a touch as it goes) and home comes forward under it in step, so you
+  // can peek and change your mind. Letting go projects the throw: past half the screen it
+  // closes at the thrown speed; otherwise it springs back. Same edge as the system back swipe.
+  const { width } = useWindowDimensions();
+  const swipeX = useSharedValue(0);
+  const swipeBack = Gesture.Pan()
+    .hitSlop({ left: 0, width: 28 })
+    .activeOffsetX(12)
+    .failOffsetY([-14, 14])
+    .onUpdate((e) => {
+      swipeX.value = Math.max(0, e.translationX);
+      depth.value = 1 - Math.min(1, swipeX.value / width);
+    })
+    .onEnd((e) => {
+      if (swipeX.value + e.velocityX * 0.2 > width / 2) {
+        swipeX.value = withSpring(width, { ...springs.gentle, velocity: e.velocityX, overshootClamping: true });
+        runOnJS(closeProfile)();
+      } else {
+        swipeX.value = withSpring(0, { ...springs.snappy, velocity: e.velocityX });
+        depth.value = withSpring(1, springs.snappy);
+      }
+    });
+  const profileDrag = useAnimatedStyle(() => ({
+    transform: [{ perspective: 1200 }, { translateX: swipeX.value }, { rotateY: `${-interpolate(swipeX.value, [0, width], [0, 8])}deg` }],
+  }));
+  useEffect(() => {
+    if (profileOpen) swipeX.value = 0;
+  }, [profileOpen, swipeX]);
 
   // Android's back button closes the profile first.
   useEffect(() => {
@@ -109,7 +183,8 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            tintColor={c.brand}
+            // iOS draws its own pull mark (PullRings); Android keeps the native spinner.
+            tintColor={Platform.OS === "ios" ? "transparent" : c.brand}
             colors={[c.brand]}
             progressViewOffset={insets.top + TOP_BAR_HEIGHT}
             onRefresh={async () => {
@@ -198,7 +273,8 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
         </Animated.View>
       </Animated.ScrollView>
 
-      <TopBar scrollY={scrollY} state={state} onAlerts={() => setAlertsOpen(true)} onProfile={openProfile} />
+      <PullRings scrollY={scrollY} refreshing={refreshing} top={insets.top + TOP_BAR_HEIGHT + space[2]} />
+      <TopBar scrollY={scrollY} hide={barHide} state={state} onAlerts={() => setAlertsOpen(true)} onProfile={openProfile} />
       </Animated.View>
 
       {state && (
@@ -216,18 +292,22 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
           )}
           {profileOpen && (
             <Animated.View entering={profileIn} exiting={FadeOut.duration(dur.base).reduceMotion(ReduceMotion.System)} style={[StyleSheet.absoluteFill, styles.overlay]}>
+              <GestureDetector gesture={swipeBack}>
+              <Animated.View style={[styles.flex, profileDrag]}>
               <ProfileScreen
                 state={state}
                 pending={pending}
                 onClose={closeProfile}
                 onUpdate={actions.updateProfile}
                 onSignOut={onSignOut}
-                onDeleteAccount={actions.deleteAccount}
+                actions={actions}
                 onReplayIntro={() => {
                   closeProfile();
                   onReplayIntro();
                 }}
               />
+              </Animated.View>
+              </GestureDetector>
             </Animated.View>
           )}
         </>
@@ -236,15 +316,50 @@ function HomeScreen({ onSignedOut, onSignOut, onReplayIntro }: HomeProps) {
   );
 }
 
-/** Holds the shape of the screen while the first state loads. */
+/**
+ * Holds the shape of the screen while the first state loads: the person row, the Now card and
+ * the map, as dark shapes. One band of light sweeps across all of them, each shape a moment
+ * after the one above, so it reads as a single light crossing the page rather than separate
+ * blinking boxes. Reduce Motion: the shapes stay still.
+ */
 function Loading() {
-  const block = (h: number, r: number = radius.xl) => <View style={{ height: h, borderRadius: r, backgroundColor: c.surface }} />;
+  const reduced = useReducedMotion();
+  const { width } = useWindowDimensions();
+  const t = useSharedValue(0);
+  useEffect(() => {
+    if (!reduced) t.value = withRepeat(withTiming(1, { duration: 1500, easing: Easing.inOut(Easing.quad) }), -1, false);
+    return () => cancelAnimation(t);
+  }, [reduced, t]);
+  // Each shape's light starts a moment after the one before it (phase), top to bottom.
+  const shape = (n: number, w: number | "100%", h: number, r: number) => <Shimmer key={n} t={t} phase={n * 0.07} w={w} h={h} r={r} span={width} />;
   return (
     <Animated.View entering={enter.fade(150)} accessibilityLabel="Loading" style={styles.stage}>
-      {block(190)}
-      {block(320, radius.xxl)}
-      {block(360, radius.xxl)}
+      <View style={styles.skelRow}>
+        {[0, 1, 2, 3].map((i) => (
+          <View key={i} style={styles.skelBubble}>
+            {shape(i * 3, 64, 64, 32)}
+            {shape(i * 3 + 1, 52, 9, 5)}
+            {shape(i * 3 + 2, 38, 8, 4)}
+          </View>
+        ))}
+      </View>
+      {shape(12, "100%", 300, radius.xxl)}
+      {shape(13, "100%", 260, radius.xxl)}
     </Animated.View>
+  );
+}
+
+function Shimmer({ t, phase, w, h, r, span }: { t: SharedValue<number>; phase: number; w: number | "100%"; h: number; r: number; span: number }) {
+  const band = useAnimatedStyle(() => {
+    const p = (((t.value - phase) % 1) + 1) % 1;
+    return { transform: [{ translateX: -160 + p * (span + 320) }, { rotate: "16deg" }] };
+  });
+  return (
+    <View style={{ width: w, height: h, borderRadius: r, backgroundColor: c.surface, overflow: "hidden" }}>
+      <Animated.View style={[styles.band, band]}>
+        <LinearGradient colors={["rgba(255,255,255,0)", "rgba(255,255,255,0.07)", "rgba(255,255,255,0)"]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={StyleSheet.absoluteFill} />
+      </Animated.View>
+    </View>
   );
 }
 
@@ -254,4 +369,7 @@ const styles = StyleSheet.create({
   stage: { gap: space[4] },
   overlay: { zIndex: 20, elevation: 20 },
   clip: { overflow: "hidden", backgroundColor: c.bg },
+  skelRow: { flexDirection: "row", gap: space[4], paddingVertical: space[2] },
+  skelBubble: { alignItems: "center", gap: space[2] },
+  band: { position: "absolute", top: -40, bottom: -40, width: 120 },
 });

@@ -66,6 +66,8 @@ export interface ConnectionView {
   /** How many locations each of you shared in this connection. */
   shares: { mine: number; partner: number };
   activatedAt: string | null;
+  /** While pending: when the request ends by itself if nobody answers. */
+  expiresAt: string | null;
   paused: null | { byMe: boolean; byName: string; at: string };
   intervalProposal: null | { minutes: number; byMe: boolean; at: string };
 }
@@ -80,4 +82,6 @@ export interface StateResponse {
   nextShareAt: string | null;
   notifications: Omit<AppNotification, "userId">[];
   unreadCount: number;
+  /** People you blocked from sending you requests. */
+  blocked: Persona[];
 }

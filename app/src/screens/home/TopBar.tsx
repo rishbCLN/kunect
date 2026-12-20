@@ -1,5 +1,6 @@
 // The wordmark on the left; alerts and your profile on the right, as round glass buttons.
-// It frosts over the content as you scroll under it.
+// It frosts over the content as you scroll under it, tucks away while you scroll down and comes
+// back as soon as you scroll up.
 import { BlurView } from "expo-blur";
 import { StyleSheet, View } from "react-native";
 import Animated, { Extrapolation, interpolate, useAnimatedStyle, type SharedValue } from "react-native-reanimated";
@@ -8,12 +9,25 @@ import { Hero } from "../../components/motion/Hero";
 import { Avatar } from "../../components/ui/Avatar";
 import { IconButton } from "../../components/ui/IconButton";
 import { Wordmark } from "../../components/ui/Logo";
-import { space } from "../../lib/theme";
+import { MASTHEAD, space } from "../../lib/theme";
 import type { StateResponse } from "../../lib/types";
 
-export const TOP_BAR_HEIGHT = 60;
+export const TOP_BAR_HEIGHT = MASTHEAD.height;
 
-export function TopBar({ state, onAlerts, onProfile, scrollY }: { state: StateResponse | null; onAlerts: () => void; onProfile: () => void; scrollY: SharedValue<number> }) {
+export function TopBar({
+  state,
+  onAlerts,
+  onProfile,
+  scrollY,
+  hide,
+}: {
+  state: StateResponse | null;
+  onAlerts: () => void;
+  onProfile: () => void;
+  scrollY: SharedValue<number>;
+  /** 0 shown, 1 tucked away (driven by the scroll; see Home). */
+  hide: SharedValue<number>;
+}) {
   const insets = useSafeAreaInsets();
   // At the top the bar is see-through; as content slides under it, the frosted glass and a
   // hairline fade in and the wordmark tucks in a little.
@@ -23,16 +37,23 @@ export function TopBar({ state, onAlerts, onProfile, scrollY }: { state: StateRe
     // Scale from the left edge, not the centre, so it stays put against the margin.
     return { transform: [{ translateX: -((1 - s) * 115) / 2 }, { scale: s }] };
   });
+  // Tucking away: the bar slides up by its own height, so its frosted glass still covers the
+  // status bar, while its contents shrink toward the top and fade, out of the clock's way.
+  const wrap = useAnimatedStyle(() => ({ transform: [{ translateY: -TOP_BAR_HEIGHT * hide.value }] }));
+  const contents = useAnimatedStyle(() => ({
+    opacity: interpolate(hide.value, [0, 0.6], [1, 0], Extrapolation.CLAMP),
+    transform: [{ translateY: 10 * hide.value }, { scale: 1 - 0.12 * hide.value }],
+  }));
   return (
-    <View style={[styles.wrap, { paddingTop: insets.top }]}>
+    <Animated.View style={[styles.wrap, { paddingTop: insets.top }, wrap]}>
       <Animated.View style={[StyleSheet.absoluteFill, glass]}>
         <BlurView intensity={30} tint="dark" style={StyleSheet.absoluteFill} />
         <View style={[StyleSheet.absoluteFill, styles.tint]} />
         <View style={styles.hairline} />
       </Animated.View>
-      <View style={styles.bar}>
+      <Animated.View style={[styles.bar, contents]}>
         <Animated.View style={mark}>
-          <Wordmark size={30} />
+          <Wordmark size={MASTHEAD.mark} masthead />
         </Animated.View>
         <View style={styles.actions}>
           <IconButton icon="bell" label="Alerts" badge={state?.unreadCount ?? 0} onPress={onAlerts} />
@@ -44,8 +65,8 @@ export function TopBar({ state, onAlerts, onProfile, scrollY }: { state: StateRe
             </IconButton>
           )}
         </View>
-      </View>
-    </View>
+      </Animated.View>
+    </Animated.View>
   );
 }
 
